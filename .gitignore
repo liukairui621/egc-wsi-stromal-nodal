@@ -1,0 +1,9 @@
+data/
+results/
+plot_data/
+*.tsv
+*.csv
+*.xlsx
+*.rds
+*.h5ad
+.DS_Store
