@@ -18,10 +18,18 @@ suppressPackageStartupMessages({
 source("./fig_primitives/sci_pub_plot_primitives.R")
 
 save_pub_figure <- function(fig_obj, out_stem, width_in, height_in) {
-  dir.create(dirname(out_stem), recursive = TRUE, showWarnings = FALSE)
-  ggsave(paste0(out_stem, ".png"), plot = fig_obj, width = width_in, height = height_in, dpi = 320, bg = "white")
-  pdf_dev <- if (isTRUE(capabilities("cairo"))) grDevices::cairo_pdf else grDevices::pdf
-  ggsave(paste0(out_stem, ".pdf"), plot = fig_obj, width = width_in, height = height_in, device = pdf_dev, bg = "white")
+  stem_name <- basename(out_stem)
+  save_sci_figure(
+    plot_obj = fig_obj,
+    tiff_path = file.path("Figure", "All_Figures_TIFF", paste0(stem_name, ".tiff")),
+    width_in = width_in,
+    height_in = height_in,
+    png_path = file.path("Figure", "PNG_Previews", paste0(stem_name, ".png")),
+    pdf_path = file.path("Figure", "PDF_Vector", paste0(stem_name, ".pdf")),
+    tiff_dpi = 600,
+    png_dpi = 300,
+    pdf_backend = "native_helvetica"
+  )
 }
 
 fmt_p <- function(p) {

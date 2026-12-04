@@ -48,7 +48,7 @@ import ga_mini_panel_primitives as mpp
 
 DEFAULT_ICON_DIR = SCRIPT_DIR.parent / "assets" / "svg_bioicons"
 DEFAULT_RSVG_CANDIDATES = [
-    "./local_env_path",
+    "./fig_primitives",
     ".",
     shutil.which("rsvg-convert") or "",
 ]

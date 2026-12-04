@@ -19,10 +19,18 @@ suppressPackageStartupMessages({
 source("./fig_primitives/sci_pub_plot_primitives.R")
 
 save_pub_figure <- function(fig_obj, out_stem, width_in, height_in) {
-  dir.create(dirname(out_stem), recursive = TRUE, showWarnings = FALSE)
-  ggsave(paste0(out_stem, ".png"), plot = fig_obj, width = width_in, height = height_in, dpi = 320, bg = "white")
-  pdf_dev <- if (isTRUE(capabilities("cairo"))) grDevices::cairo_pdf else grDevices::pdf
-  ggsave(paste0(out_stem, ".pdf"), plot = fig_obj, width = width_in, height = height_in, device = pdf_dev, bg = "white")
+  stem_name <- basename(out_stem)
+  save_sci_figure(
+    plot_obj = fig_obj,
+    tiff_path = file.path("Figure", "All_Figures_TIFF", paste0(stem_name, ".tiff")),
+    width_in = width_in,
+    height_in = height_in,
+    png_path = file.path("Figure", "PNG_Previews", paste0(stem_name, ".png")),
+    pdf_path = file.path("Figure", "PDF_Vector", paste0(stem_name, ".pdf")),
+    tiff_dpi = 600,
+    png_dpi = 300,
+    pdf_backend = "native_helvetica"
+  )
 }
 
 fmt_p <- function(p) {
@@ -121,7 +129,7 @@ ht_a <- ComplexHeatmap::Heatmap(
 )
 old_dev_a <- grDevices::dev.cur()
 tmp_pdf_a <- tempfile(fileext = ".pdf")
-grDevices::cairo_pdf(tmp_pdf_a, width = 15.6, height = 4.3)
+grDevices::pdf(tmp_pdf_a, width = 15.6, height = 4.3, useDingbats = FALSE, family = "Helvetica")
 g_ht_a <- grid::grid.grabExpr(
   ComplexHeatmap::draw(
     ht_a,
@@ -294,9 +302,10 @@ pD <- style_sci_panel(
 
 # 2D Bento Composition: Panoramic ComplexHeatmap Hero A over 2-Row Spanning Funnel B | Stacked (C / D)
 bento_lower <- assemble_sci_bento(
-  list(pB, patchwork::free(pC, side = "l"), pD),
+  list(pB, patchwork::wrap_elements(full = .sci_sanitize_plot_for_winansi(pC)), pD),
   preset = "hero_left_3",
-  figure_margin = margin(0, 0, 0, 0)
+  figure_margin = margin(0, 0, 0, 0),
+  balance_left_axes = FALSE
 )
 fig1 <- (pA / bento_lower) +
   plot_layout(heights = c(0.92, 1.54)) +

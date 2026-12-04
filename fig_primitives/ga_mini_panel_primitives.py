@@ -28,11 +28,13 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, FancyBboxPatch, Polygon, Wedge
 import numpy as np
 
-# Ensure all Matplotlib text & LaTeX math export as pure vector paths (zero missing-font bugs in rsvg-convert)
+# Ensure all Matplotlib text & PDF/PS exports use TrueType Type 42 editable fonts / clean vector paths
+plt.rcParams["pdf.fonttype"] = 42
+plt.rcParams["ps.fonttype"] = 42
 plt.rcParams["svg.fonttype"] = "path"
 plt.rcParams["mathtext.fontset"] = "stix"
 plt.rcParams["font.family"] = "sans-serif"
-plt.rcParams["font.sans-serif"] = ["DejaVu Sans", "Arial", "Helvetica"]
+plt.rcParams["font.sans-serif"] = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"]
 
 
 def _parse_vb(svg_raw: str) -> Tuple[float, float, float, float]:

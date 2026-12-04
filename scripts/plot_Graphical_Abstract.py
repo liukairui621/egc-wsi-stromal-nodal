@@ -18,9 +18,12 @@ from typing import Dict, List, Optional
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams["pdf.fonttype"] = 42
+plt.rcParams["ps.fonttype"] = 42
+plt.rcParams["svg.fonttype"] = "none"
 import numpy as np
 
-FIG_SKILL_SCRIPTS = pathlib.Path("./local_env_path")
+FIG_SKILL_SCRIPTS = pathlib.Path("./fig_primitives")
 if str(FIG_SKILL_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(FIG_SKILL_SCRIPTS))
 
@@ -142,7 +145,7 @@ def main() -> int:
                     ax.scatter([pr], [ro], s=14, color="#94A3B8", zorder=3)
             ax.set_xlim(-0.27, 0.21)
             ax.set_ylim(0.12, 0.50)
-            ax.set_xlabel("Deconfounded r (pN+)", fontsize=5.6, labelpad=1.2)
+            ax.set_xlabel("Adjusted r (pN+)", fontsize=5.6, labelpad=1.2)
             ax.set_ylabel("Optical rho", fontsize=5.6, labelpad=1.2)
             ax.tick_params(labelsize=5.0, length=1.6, pad=1)
             ax.spines["top"].set_visible(False)
@@ -357,7 +360,7 @@ def main() -> int:
                     "items": [
                         {"type": "icon_pair", "icon_a": "stomach", "icon_b": "stomach_tumor", "w_weight": 1.08, "arrow_after": True, "caption": "Post-ESD & T1-T2\nSurgical Nodal Risk"},
                         {"type": "icon", "icon": "omics_db_cylinder", "w_weight": 0.68, "arrow_after": True, "caption": "Paired RNA-seq &\nDX1 UNI2-h Slides"},
-                        {"type": "mini_plot", "kind": "real_discovery_funnel", "w_weight": 1.18, "caption": "Deconfounded 10-Gene\nOptical Funnel (4 Locked)"},
+                        {"type": "mini_plot", "kind": "real_discovery_funnel", "w_weight": 1.18, "caption": "Muscle-Adjusted 10-Gene\nOptical Funnel (4 Locked)"},
                     ],
                 },
                 {
@@ -406,14 +409,14 @@ def main() -> int:
                     ],
                 },
                 {
-                    "header": "6. Archived eCuraC-2 ESD Power Grid & Archival Cell Reference",
+                    "header": "6. Archived eCuraC-2 ESD Power Grid & Two-Tier Triage",
                     "width_weight": 0.98,
                     "row_h": 254,
                     "header_color": "#1E3A8A",
                     "items": [
                         {"type": "icon", "icon": "hospital_clinic", "w_weight": 0.68, "arrow_after": True, "caption": "Archived eCuraC-2\nESD + Surgical pN"},
-                        {"type": "mini_plot", "kind": "real_esd_curves", "w_weight": 1.05, "arrow_after": False, "caption": f"Exact Binomial:\n{ev_exp}-{ev_cnf} pN+ (80% Pwr)"},
-                        {"type": "cell_line_stack", "lines": ["AGS (DepMap)", "KATO III", "MKN-45", "NCI-N87 / SNU-1"], "w_weight": 0.92, "caption": "Public DepMap / ICLAC\nArchival Reference"},
+                        {"type": "mini_plot", "kind": "real_esd_curves", "w_weight": 1.05, "arrow_after": True, "caption": f"Exact Binomial:\n{ev_exp}-{ev_cnf} pN+ (80% Pwr)"},
+                        {"type": "icon", "icon": "examination_doctor", "w_weight": 0.84, "caption": "Slide + D2-40/eCura\nSurveillance vs Surgery"},
                     ],
                 },
             ],
@@ -425,16 +428,53 @@ def main() -> int:
     spec_path = meta_dir / "graphical_abstract_spec.json"
     spec_path.write_text(json.dumps(spec, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    out_prefix = pathlib.Path("Figure/Graphical_Abstract")
+    pdf_dir = pathlib.Path("Figure/PDF_Vector")
+    png_dir = pathlib.Path("Figure/PNG_Previews")
+    tiff_dir = pathlib.Path("Figure/All_Figures_TIFF")
+    for d in (pdf_dir, png_dir, tiff_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    out_prefix = pdf_dir / "Graphical_Abstract"
     res = bsc.render_multiomics_atlas(spec, out_prefix)
 
-    # Remove SVG feDropShadow filter (preserving <defs> glyphs/markers/clips!) so PDF has zero rasterized shadow masks
-    svg_p = out_prefix.with_suffix(".svg")
+    svg_p = pdf_dir / "Graphical_Abstract.svg"
     svg_clean = svg_p.read_text(encoding="utf-8")
     svg_clean = re.sub(r"\s*<filter\b[^>]*>.*?</filter>", "", svg_clean, flags=re.DOTALL)
     svg_clean = re.sub(r'\s+filter="url\(#hdrShadow\)"', "", svg_clean)
     svg_p.write_text(svg_clean, encoding="utf-8")
-    bsc._convert_svg_outputs(svg_p, out_prefix.with_suffix(".pdf"), out_prefix.with_suffix(".png"), zoom=2.0)
+    bsc._convert_svg_outputs(svg_p, pdf_dir / "Graphical_Abstract.pdf", png_dir / "Graphical_Abstract.png", zoom=3.125)
+    import re as _re2, subprocess as _sp2, tempfile as _tf2
+    _chrome = pathlib.Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    if _chrome.exists():
+        _m_vb = _re2.search(r'viewBox="0\s+0\s+([0-9.]+)\s+([0-9.]+)"', svg_clean)
+        _w_in = (float(_m_vb.group(1)) if _m_vb else 1480.0) / 96.0
+        _h_in = (float(_m_vb.group(2)) if _m_vb else 900.0) / 96.0
+        _html = (
+            f"<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            f"<style>@page {{ size: {_w_in:.4f}in {_h_in:.4f}in; margin: 0; }} "
+            f"html, body {{ margin: 0; padding: 0; width: {_w_in:.4f}in; height: {_h_in:.4f}in; overflow: hidden; background: #ffffff; }} "
+            f"svg {{ display: block; width: 100%; height: 100%; }}</style></head><body>{svg_clean}</body></html>"
+        )
+        with _tf2.NamedTemporaryFile(suffix=".html", mode="w", encoding="utf-8", delete=False) as _hf:
+            _hf.write(_html)
+            _hp = _hf.name
+        _sp2.run([
+            str(_chrome), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+            f"--print-to-pdf={pdf_dir / 'Graphical_Abstract.pdf'}", f"file://{_hp}"
+        ], check=True, capture_output=True)
+        pathlib.Path(_hp).unlink(missing_ok=True)
+    if (pdf_dir / "Graphical_Abstract.png").exists():
+        (pdf_dir / "Graphical_Abstract.png").unlink()
+    from PIL import Image as _PILImage
+    with _PILImage.open(png_dir / "Graphical_Abstract.png") as _im:
+        _rgb = _im.convert("RGB")
+        _rgb.save(png_dir / "Graphical_Abstract.png", dpi=(300, 300))
+    import subprocess as _sp, tempfile as _tf
+    with _tf.NamedTemporaryFile(suffix=".png", delete=False) as _tmpf:
+        _tmp_hi = _tmpf.name
+    _sp.run(["rsvg-convert", "-z", "6.25", "-b", "white", "-o", _tmp_hi, str(svg_p)], check=True)
+    with _PILImage.open(_tmp_hi) as _hi:
+        _hi.convert("RGB").save(tiff_dir / "Graphical_Abstract.tiff", format="TIFF", compression="tiff_lzw", dpi=(600, 600))
+    pathlib.Path(_tmp_hi).unlink(missing_ok=True)
 
     (meta_dir / "graphical_abstract_receipt.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(res, indent=2, ensure_ascii=False))

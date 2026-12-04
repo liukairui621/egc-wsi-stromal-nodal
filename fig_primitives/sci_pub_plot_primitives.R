@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
-# sci_pub_plot_primitives.R (v1.3 — Bento 2D Spanning, 3:1 Breathing Gutter & Zero-Top-Gap Edition)
+# sci_pub_plot_primitives.R (v1.6 — All-Preset Y-Axis Balance, WinAnsi/SVG-PDF Safe Symbols & Same-Row Header Lock)
 # High-Density CAS Tier-1 / Tier-2-Top Bioinformatics Publication Primitives
 # ("重脚本做确定性手脚 + 薄文字做高维科学大脑" — Anti-Dust One-Call Visual Library)
 #
@@ -42,8 +42,39 @@ get_sci_palette <- function(name = "npg", n = NULL) {
   grDevices::colorRampPalette(pal)(n)
 }
 
+.sci_init_publication_fonts <- function() {
+  helv <- grDevices::pdfFonts()$Helvetica
+  if (!is.null(helv)) {
+    grDevices::pdfFonts("Liberation Sans" = helv, "Arial" = helv, "Helvetica" = helv)
+  }
+  ps_helv <- grDevices::postscriptFonts()$Helvetica
+  if (!is.null(ps_helv)) {
+    grDevices::postscriptFonts("Liberation Sans" = ps_helv, "Arial" = ps_helv, "Helvetica" = ps_helv)
+  }
+  fam <- "sans"
+  if (requireNamespace("systemfonts", quietly = TRUE)) {
+    fams <- unique(systemfonts::system_fonts()$family)
+    if ("Arial" %in% fams) {
+      fam <- "Arial"
+    } else if ("Helvetica" %in% fams) {
+      fam <- "Helvetica"
+    } else if ("Liberation Sans" %in% fams) {
+      fam <- "Liberation Sans"
+    }
+  }
+  ggplot2::update_geom_defaults("text", list(family = fam))
+  ggplot2::update_geom_defaults("label", list(family = fam))
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    ggplot2::update_geom_defaults("text_repel", list(family = fam))
+    ggplot2::update_geom_defaults("label_repel", list(family = fam))
+  }
+  fam
+}
+
+SCI_FONT_FAMILY <- .sci_init_publication_fonts()
+
 theme_sci_pub <- function(base_size = 9.5, legend_pos = "bottom") {
-  theme_classic(base_size = base_size, base_family = "sans") +
+  theme_classic(base_size = base_size, base_family = SCI_FONT_FAMILY) +
     theme(
       axis.line = element_line(colour = "#1F2937", linewidth = 0.45),
       axis.ticks = element_line(colour = "#1F2937", linewidth = 0.4),
@@ -101,69 +132,274 @@ theme_legend_inside <- function(pos = "topright", ncol = 1, text_size = 8.0, bg_
   )
 }
 
+#' Internal balanced two-line centered text wrapper to prevent centered panel titles
+#' from colliding with top-left panel tags or overflowing narrow sub-panels.
+.sci_wrap_centered <- function(txt, max_chars = 32L) {
+  if (is.null(txt) || !nzchar(txt) || grepl("\n", txt, fixed = TRUE) || nchar(txt) <= max_chars) {
+    return(txt)
+  }
+  spaces <- gregexpr(" ", txt, fixed = TRUE)[[1]]
+  if (length(spaces) == 1L && spaces[1] == -1L) return(txt)
+  mid <- nchar(txt) / 2
+  sp <- spaces[which.min(abs(spaces - mid))]
+  paste0(substr(txt, 1L, sp - 1L), "\n", substr(txt, sp + 1L, nchar(txt)))
+}
+
+#' Native S3 ggplot2 build/gtable hooks: locks `tag` (Col 2) into the EXACT same gtable row
+#' as `title` (Row 3, `vjust = 0.5`) with guaranteed horizontal tag clearance, while keeping
+#' the returned object a 100% native `ggplot` so `patchwork` preserves cross-panel axis alignment!
+.sci_ggplot_build_aligned <- function(plot, ...) {
+  built <- NextMethod()
+  if (!inherits(built, "sci_aligned_build")) {
+    class(built) <- c("sci_aligned_build", class(built))
+  }
+  built
+}
+
+.sci_ggplot_gtable_aligned <- function(data) {
+  gt <- NextMethod()
+  i_title <- which(gt$layout$name == "title")
+  i_tag   <- which(gt$layout$name == "tag")
+  if (length(i_title) == 1L && length(i_tag) == 1L) {
+    r_title <- gt$layout$t[i_title]
+    r_old   <- gt$layout$t[i_tag]
+    gt$layout$t[i_tag] <- r_title
+    gt$layout$b[i_tag] <- gt$layout$b[i_title]
+    if (r_old != r_title) {
+      gt$heights[r_old] <- grid::unit(0, "pt")
+    }
+    gt$heights[r_title] <- grid::unit.pmax(
+      gt$heights[r_title],
+      grid::grobHeight(gt$grobs[[i_tag]]) + grid::unit(3, "pt")
+    )
+    l_tag <- gt$layout$l[i_tag]
+    gt$widths[l_tag] <- grid::unit.pmax(
+      gt$widths[l_tag],
+      grid::grobWidth(gt$grobs[[i_tag]]) + grid::unit(7, "pt")
+    )
+  }
+  gt
+}
+
+local({
+  registerS3method("ggplot_build", "sci_aligned_ggplot", .sci_ggplot_build_aligned, envir = asNamespace("ggplot2"))
+  registerS3method("ggplot_gtable", "sci_aligned_build", .sci_ggplot_gtable_aligned, envir = asNamespace("ggplot2"))
+})
+
 #' Align bold panel tag (A..H or Nature lowercase a..h) horizontally with centered panel title.
 #' Enforces 3:1 Gestalt outer-to-inner breathing margins (`t=12, r=13, b=14, l=11` -> 26pt row / 24pt col gutter,
 #' while keeping title-to-plot tight at 5.5pt so titles NEVER detach from their own plot or hug upper panels!).
 style_sci_panel <- function(
   p, tag_label, title_text, subtitle_text = NULL,
-  lowercase_tag = FALSE, title_size = 10.5, tag_size = 13.5, wrap_blackbox = FALSE,
-  outer_margin = margin(t = 12, r = 13, b = 14, l = 11)
+  lowercase_tag = FALSE, title_size = 9.6, tag_size = 12.5, wrap_blackbox = FALSE,
+  outer_margin = margin(t = 11, r = 12, b = 12, l = 10),
+  max_title_chars = 32L, max_sub_chars = 46L
 ) {
   tag_final <- if (isTRUE(lowercase_tag)) tolower(tag_label) else toupper(tag_label)
   has_sub <- !is.null(subtitle_text) && nzchar(subtitle_text)
-
-  if (!isTRUE(wrap_blackbox)) {
-    p_native <- p +
-      labs(
-        title = title_text,
-        subtitle = if (has_sub) subtitle_text else NULL,
-        tag = tag_final
-      ) +
-      theme(
-        plot.title.position = "panel",
-        plot.title = element_text(
-          hjust = 0.5, vjust = 1, face = "bold", size = title_size, colour = "#0F172A",
-          margin = margin(t = 1.5, b = if (has_sub) 2.0 else 5.5)
-        ),
-        plot.subtitle = if (has_sub) {
-          element_text(hjust = 0.5, size = title_size * 0.80, colour = "#64748B", margin = margin(b = 5.5))
-        } else {
-          element_blank()
-        },
-        plot.tag.location = "plot",
-        plot.tag.position = c(0.006, 0.992),
-        plot.tag = element_text(face = "bold", size = tag_size, hjust = 0, vjust = 1, colour = "#000000"),
-        plot.margin = outer_margin
-      )
-    return(p_native)
-  }
+  title_wrapped <- .sci_wrap_centered(title_text, max_chars = max_title_chars)
+  sub_wrapped   <- if (has_sub) .sci_wrap_centered(subtitle_text, max_chars = max_sub_chars) else NULL
+  b_title_mar   <- if (has_sub) 2.0 else 5.5
 
   p_styled <- p +
-    labs(title = title_text, subtitle = if (has_sub) subtitle_text else NULL, tag = tag_final) +
+    labs(
+      title = title_wrapped,
+      subtitle = sub_wrapped,
+      tag = tag_final
+    ) +
     theme(
       plot.title.position = "panel",
-      plot.title = element_text(hjust = 0.5, vjust = 0.5, face = "bold", size = title_size, colour = "#0F172A", margin = margin(b = if (has_sub) 2.0 else 5.5)),
-      plot.subtitle = if (has_sub) element_text(hjust = 0.5, size = title_size * 0.80, colour = "#64748B", margin = margin(b = 5.5)) else element_blank(),
+      plot.title = element_text(
+        hjust = 0.5, vjust = 0.5, face = "bold", size = title_size, lineheight = 1.04,
+        colour = "#0F172A", margin = margin(t = 1.5, b = b_title_mar)
+      ),
+      plot.subtitle = if (has_sub) {
+        element_text(
+          hjust = 0.5, vjust = 0.5, size = title_size * 0.80, lineheight = 1.04,
+          colour = "#64748B", margin = margin(b = 5.5)
+        )
+      } else {
+        element_blank()
+      },
+      plot.tag.location = "plot",
       plot.tag.position = "topleft",
-      plot.tag = element_text(face = "bold", size = tag_size, hjust = 0, vjust = 0.5, colour = "#000000", margin = margin(b = 5.5)),
+      plot.tag = element_text(
+        face = "bold", size = tag_size, hjust = 0, vjust = 0.5,
+        colour = "#000000", margin = margin(t = 1.5, b = b_title_mar)
+      ),
       plot.margin = outer_margin
     )
-  old_dev <- grDevices::dev.cur()
-  grDevices::pdf(NULL)
-  on.exit({
-    grDevices::dev.off()
-    if (old_dev > 1 && old_dev %in% grDevices::dev.list()) grDevices::dev.set(old_dev)
-  }, add = TRUE)
-  gt <- ggplot2::ggplotGrob(p_styled)
-  i_title <- which(gt$layout$name == "title")
-  i_tag <- which(gt$layout$name == "tag")
-  if (length(i_title) == 1 && length(i_tag) == 1) {
-    gt$layout$t[i_tag] <- gt$layout$t[i_title]
-    gt$layout$b[i_tag] <- gt$layout$b[i_title]
-    gt$layout$l[i_tag] <- 2
-    gt$layout$r[i_tag] <- 2
+
+  if (!inherits(p_styled, "sci_aligned_ggplot")) {
+    class(p_styled) <- c("sci_aligned_ggplot", class(p_styled))
   }
-  patchwork::wrap_elements(full = gt)
+
+  if (isTRUE(wrap_blackbox)) {
+    old_dev <- grDevices::dev.cur()
+    grDevices::pdf(NULL)
+    on.exit({
+      grDevices::dev.off()
+      if (old_dev > 1 && old_dev %in% grDevices::dev.list()) grDevices::dev.set(old_dev)
+    }, add = TRUE)
+    gt <- ggplot2::ggplotGrob(p_styled)
+    if (exists("wrap_ggplot_grob", envir = asNamespace("patchwork"), inherits = FALSE)) {
+      return(patchwork::wrap_ggplot_grob(gt))
+    }
+    return(patchwork::wrap_elements(full = gt))
+  }
+
+  p_styled
+}
+
+#' Normalize non-WinAnsi multi-byte math/Greek characters when rendering through standard
+#' `grDevices::pdf(..., encoding = "WinAnsi.enc")`, preventing `.` / `...` glyph substitution
+#' while keeping micro sign `\u00b5` (`µ`), `±`, `×`, `²`, `³`, `–`, `—` as native WinAnsi glyphs.
+.sci_sanitize_winansi_str <- function(x) {
+  if (!is.character(x) || length(x) == 0L) return(x)
+  x <- gsub("\u03bc", "\u00b5", x, fixed = TRUE)  # Greek mu -> WinAnsi micro sign µ
+  x <- gsub("\u2212", "-", x, fixed = TRUE)       # Unicode minus -> hyphen-minus
+  x <- gsub("\u2265", ">=", x, fixed = TRUE)
+  x <- gsub("\u2264", "<=", x, fixed = TRUE)
+  x <- gsub("\u2260", "!=", x, fixed = TRUE)
+  x <- gsub("\u2248", "~", x, fixed = TRUE)
+  x <- gsub("\u0394", "Delta ", x, fixed = TRUE)
+  x <- gsub("\u03b1", "alpha", x, fixed = TRUE)
+  x <- gsub("\u03b2", "beta", x, fixed = TRUE)
+  x <- gsub("\u03b3", "gamma", x, fixed = TRUE)
+  x <- gsub("\u03bb", "lambda", x, fixed = TRUE)
+  x <- gsub("\u03c1", "rho", x, fixed = TRUE)
+  x <- gsub("\u03c4", "tau", x, fixed = TRUE)
+  x <- gsub("\u03c7", "chi", x, fixed = TRUE)
+  x <- gsub("Delta  ", "Delta ", x, fixed = TRUE)
+  x
+}
+
+.sci_sanitize_df_for_winansi <- function(df) {
+  if (!is.data.frame(df) || ncol(df) == 0L || nrow(df) == 0L) return(df)
+  for (cn in names(df)) {
+    col <- df[[cn]]
+    if (is.character(col)) {
+      df[[cn]] <- .sci_sanitize_winansi_str(col)
+    } else if (is.factor(col)) {
+      levels(col) <- .sci_sanitize_winansi_str(levels(col))
+      df[[cn]] <- col
+    }
+  }
+  df
+}
+
+.sci_sanitize_plot_for_winansi <- function(p) {
+  old_cls <- class(p)
+  old_free <- attr(p, "free_settings")
+  old_pw_free <- attr(p, "patchwork_free_settings")
+  if (inherits(p, "patchwork")) {
+    if (!is.null(p$patches$plots) && length(p$patches$plots) > 0L) {
+      for (idx in seq_along(p$patches$plots)) {
+        p$patches$plots[[idx]] <- .sci_sanitize_plot_for_winansi(p$patches$plots[[idx]])
+      }
+    }
+    if (is.character(p$patches$annotation$title)) p$patches$annotation$title <- .sci_sanitize_winansi_str(p$patches$annotation$title)
+    if (is.character(p$patches$annotation$subtitle)) p$patches$annotation$subtitle <- .sci_sanitize_winansi_str(p$patches$annotation$subtitle)
+    if (is.character(p$patches$annotation$caption)) p$patches$annotation$caption <- .sci_sanitize_winansi_str(p$patches$annotation$caption)
+  }
+  if (inherits(p, "gg")) {
+    if (!is.null(p$labels)) {
+      for (nm in names(p$labels)) {
+        val <- p$labels[[nm]]
+        if (is.character(val)) {
+          p$labels[[nm]] <- .sci_sanitize_winansi_str(val)
+        }
+      }
+    }
+    if (is.data.frame(p$data)) {
+      p$data <- .sci_sanitize_df_for_winansi(p$data)
+    }
+  }
+  if (!identical(class(p), old_cls)) class(p) <- old_cls
+  if (!is.null(old_free)) attr(p, "free_settings") <- old_free
+  if (!is.null(old_pw_free)) attr(p, "patchwork_free_settings") <- old_pw_free
+  p
+}
+
+#' Export publication-grade LZW TIFF (600 dpi), PNG preview (300 dpi), and Editable Vector PDF
+#' Uses native `grDevices::pdf(..., version = "1.4", encoding = "WinAnsi.enc", useDingbats = FALSE, family = "Helvetica")`
+#' instead of `cairo_pdf` (eliminating Cairo 72-dpi glyph-hinting kerning jitter while preserving full-alphabet
+#' Illustrator editability and automatically normalizing non-WinAnsi UTF-8 math/Greek tokens!).
+#' Optionally supports `pdf_backend = "svglite_rsvg"` when full multi-byte SVG->PDF conversion is desired.
+save_sci_figure <- function(
+  plot_obj, tiff_path = NULL, width_in = 7.50, height_in = 8.35,
+  png_path = NULL, pdf_path = NULL, tiff_dpi = 600, png_dpi = 300,
+  pdf_backend = c("native_helvetica", "svglite_rsvg")
+) {
+  pdf_backend <- match.arg(pdf_backend)
+  if (!is.null(tiff_path) && nzchar(tiff_path)) {
+    dir.create(dirname(tiff_path), recursive = TRUE, showWarnings = FALSE)
+    ragg::agg_tiff(tiff_path, width = width_in, height = height_in, units = "in",
+                   res = tiff_dpi, compression = "lzw", background = "white")
+    print(plot_obj)
+    grDevices::dev.off()
+  }
+  if (!is.null(png_path) && nzchar(png_path)) {
+    dir.create(dirname(png_path), recursive = TRUE, showWarnings = FALSE)
+    ragg::agg_png(png_path, width = width_in, height = height_in, units = "in",
+                  res = png_dpi, background = "white")
+    print(plot_obj)
+    grDevices::dev.off()
+  }
+  if (!is.null(pdf_path) && nzchar(pdf_path)) {
+    dir.create(dirname(pdf_path), recursive = TRUE, showWarnings = FALSE)
+    rsvg_bin <- Sys.which("rsvg-convert")
+    if (identical(pdf_backend, "svglite_rsvg") && requireNamespace("svglite", quietly = TRUE) && nzchar(rsvg_bin)) {
+      tmp_svg <- tempfile(fileext = ".svg")
+      on.exit(unlink(tmp_svg), add = TRUE)
+      svglite::svglite(tmp_svg, width = width_in, height = height_in, bg = "white")
+      print(plot_obj)
+      grDevices::dev.off()
+      system2(rsvg_bin, c("-f", "pdf", "-o", pdf_path, tmp_svg))
+    } else {
+      p_pdf <- .sci_sanitize_plot_for_winansi(plot_obj)
+      grDevices::pdf(pdf_path, width = width_in, height = height_in, bg = "white",
+                     version = "1.4", encoding = "WinAnsi.enc", useDingbats = FALSE, family = "Helvetica")
+      print(p_pdf)
+      grDevices::dev.off()
+    }
+  }
+  invisible(TRUE)
+}
+
+#' Release a numeric-axis panel's left plot & label boundary when stacked above/below a wide
+#' categorical-label panel (prevents the `Figure 3C` y-axis title chasm while keeping `Row 3` tag/title locked!)
+free_sci_left <- function(p, type = "panel") {
+  if (exists("free", envir = asNamespace("patchwork"), inherits = FALSE)) {
+    return(patchwork::free(p, type = type, side = "l"))
+  }
+  p
+}
+
+.sci_y_tick_max_chars <- function(p) {
+  if (!inherits(p, "gg") || inherits(p, "patchwork")) return(NA_integer_)
+  tryCatch({
+    b <- ggplot2::ggplot_build(p)
+    lbls <- b$layout$panel_params[[1]]$y$get_labels()
+    lbls <- as.character(lbls[!is.na(lbls)])
+    if (length(lbls) == 0L) return(0L)
+    lines <- unlist(strsplit(lbls, "\n", fixed = TRUE))
+    if (length(lines) == 0L) return(0L)
+    max(nchar(lines), na.rm = TRUE)
+  }, error = function(e) NA_integer_)
+}
+
+.sci_balance_vertical_left_axes <- function(p_top, p_bot) {
+  w_top <- .sci_y_tick_max_chars(p_top)
+  w_bot <- .sci_y_tick_max_chars(p_bot)
+  if (!is.na(w_top) && !is.na(w_bot)) {
+    if (w_top >= 8L && w_bot > 0L && w_bot <= 5L) {
+      p_bot <- free_sci_left(p_bot, type = "panel")
+    } else if (w_bot >= 8L && w_top > 0L && w_top <= 5L) {
+      p_top <- free_sci_left(p_top, type = "panel")
+    }
+  }
+  list(top = p_top, bot = p_bot)
 }
 
 #' 2D Spanning Bento Mosaic Composer (Eliminates mechanical equal-height shelf stacking!)
@@ -176,7 +412,10 @@ style_sci_panel <- function(
 #'   - "bento_5_hero_tl"   (5 panels): Top (Hero A spanning 2 sub-rows | (B / C)) / Bottom (wide D | E)
 #'   - "bento_6_spatial"   (6 panels): Top (Hero A spanning 2 sub-rows | (B / C)) / Bottom (Hero D | E | F)
 #'   - "clinical_triad_6"  (6 panels): Aligned 2x3 with wide left anchor (1.62 : 1 : 1) and generous row corridor
-assemble_sci_bento <- function(panels, preset = "auto", collect_guides = FALSE, figure_margin = margin(10, 12, 10, 12)) {
+assemble_sci_bento <- function(
+  panels, preset = "auto", collect_guides = FALSE,
+  figure_margin = margin(10, 12, 10, 12), balance_left_axes = TRUE
+) {
   stopifnot(is.list(panels), length(panels) >= 2)
   n <- length(panels)
   if (identical(preset, "auto")) {
@@ -191,35 +430,41 @@ assemble_sci_bento <- function(panels, preset = "auto", collect_guides = FALSE, 
     )
   }
 
+  .bal <- function(i, j) {
+    if (isTRUE(balance_left_axes) && n >= max(i, j)) {
+      pr <- .sci_balance_vertical_left_axes(panels[[i]], panels[[j]])
+      panels[[i]] <<- pr$top; panels[[j]] <<- pr$bot
+    }
+  }
+  switch(
+    preset,
+    hero_left_3       = .bal(2L, 3L),
+    hero_right_3      = .bal(1L, 2L),
+    asymmetric_quad_4 = .bal(1L, 3L),
+    hero_left_4       = { .bal(2L, 3L); .bal(1L, 4L) },
+    clinical_2_over_3 = .bal(1L, 3L),
+    bento_5_hero_tl   = { .bal(2L, 3L); .bal(1L, 4L) },
+    bento_6_spatial   = { .bal(2L, 3L); .bal(1L, 4L) },
+    clinical_triad_6  = { .bal(1L, 4L); .bal(2L, 5L); .bal(3L, 6L) },
+    NULL
+  )
+
+  .flat_bento <- function(k, design_str, w = NULL, h = NULL) {
+    pls <- stats::setNames(panels[seq_len(k)], LETTERS[seq_len(k)])
+    patchwork::wrap_plots(pls, design = design_str, widths = w, heights = h)
+  }
+
   composed <- switch(
     preset,
-    pair_asymmetric = (panels[[1]] | panels[[2]]) + plot_layout(widths = c(1.32, 1.0)),
-    hero_left_3 = (panels[[1]] | (panels[[2]] / panels[[3]])) + plot_layout(widths = c(1.22, 1.0)),
-    hero_right_3 = ((panels[[1]] / panels[[2]]) | panels[[3]]) + plot_layout(widths = c(1.0, 1.22)),
-    asymmetric_quad_4 = (
-      ((panels[[1]] | panels[[2]]) + plot_layout(widths = c(1.0, 1.42))) /
-      ((panels[[3]] | panels[[4]]) + plot_layout(widths = c(1.22, 1.0)))
-    ) + plot_layout(heights = c(1.06, 1.0)),
-    hero_left_4 = (
-      ((panels[[1]] | (panels[[2]] / panels[[3]])) + plot_layout(widths = c(1.18, 1.0))) /
-      panels[[4]]
-    ) + plot_layout(heights = c(1.85, 0.95)),
-    clinical_2_over_3 = (
-      ((panels[[1]] | panels[[2]]) + plot_layout(widths = c(1.0, 1.65))) /
-      ((panels[[3]] | panels[[4]] | panels[[5]]) + plot_layout(widths = c(1.0, 1.0, 1.0)))
-    ) + plot_layout(heights = c(1.15, 1.0)),
-    bento_5_hero_tl = (
-      ((panels[[1]] | (panels[[2]] / panels[[3]])) + plot_layout(widths = c(1.18, 1.0))) /
-      ((panels[[4]] | panels[[5]]) + plot_layout(widths = c(1.28, 1.0)))
-    ) + plot_layout(heights = c(1.82, 1.05)),
-    bento_6_spatial = (
-      ((panels[[1]] | (panels[[2]] / panels[[3]])) + plot_layout(widths = c(1.16, 1.0))) /
-      ((panels[[4]] | panels[[5]] | panels[[6]]) + plot_layout(widths = c(1.38, 1.0, 1.0)))
-    ) + plot_layout(heights = c(1.85, 1.05)),
-    clinical_triad_6 = (
-      ((panels[[1]] | panels[[2]] | panels[[3]]) + plot_layout(widths = c(1.62, 1.0, 1.0))) /
-      ((panels[[4]] | panels[[5]] | panels[[6]]) + plot_layout(widths = c(1.62, 1.0, 1.0)))
-    ) + plot_layout(heights = c(1.10, 1.0)),
+    pair_asymmetric   = .flat_bento(2L, "AB", w = c(1.32, 1.0)),
+    hero_left_3       = .flat_bento(3L, "AB\nAC", w = c(1.22, 1.0), h = c(1.0, 1.0)),
+    hero_right_3      = .flat_bento(3L, "AC\nBC", w = c(1.0, 1.22), h = c(1.0, 1.0)),
+    asymmetric_quad_4 = .flat_bento(4L, "AAAAABBBBBBB\nCCCCCCCDDDDD", h = c(1.06, 1.0)),
+    hero_left_4       = .flat_bento(4L, "AAAAAABBBBB\nAAAAAACCCCC\nDDDDDDDDDDD", h = c(0.925, 0.925, 0.95)),
+    clinical_2_over_3 = .flat_bento(5L, "AAAAABBBBBBB\nCCCCDDDDEEEE", h = c(1.15, 1.0)),
+    bento_5_hero_tl   = .flat_bento(5L, "AAAAAAABBBBB\nAAAAAAACCCCC\nDDDDDDDDEEEE", h = c(0.91, 0.91, 1.05)),
+    bento_6_spatial   = .flat_bento(6L, "AAAAAAAABBBBBB\nAAAAAAAACCCCCC\nDDDDDDEEEEFFFF", h = c(0.925, 0.925, 1.05)),
+    clinical_triad_6  = .flat_bento(6L, "ABC\nDEF", w = c(1.62, 1.0, 1.0), h = c(1.10, 1.0)),
     patchwork::wrap_plots(panels, ncol = min(3L, n))
   )
 
