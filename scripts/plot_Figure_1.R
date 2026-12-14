@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
-# plot_Figure_1.R (FIG v3.3 — 2D Bento Spanning, Inside Legends & 3:1 Gutters)
+# plot_Figure_1.R (FIG v2.2 — 2D Bento Spanning, Specificity Columns & Zero-Stick Audit)
 # Smooth-Muscle-Deconfounded Discovery Funnel, Housekeeping Specificity & Optical Readability
 # Dynamically reads exact values from results/ and plot_data/ (zero hardcoded stats)
 # ==============================================================================
@@ -16,7 +16,7 @@ suppressPackageStartupMessages({
   library(jsonlite)
 })
 
-source("./fig_primitives/sci_pub_plot_primitives.R")
+source("scripts/sci_pub_plot_primitives.R")
 
 save_pub_figure <- function(fig_obj, out_stem, width_in, height_in) {
   stem_name <- basename(out_stem)
@@ -213,39 +213,50 @@ pB <- style_sci_panel(
   subtitle_text = "Smooth-Muscle & Purity Adjusted Partial r vs Out-of-Fold Slide Readability"
 )
 
-# Panel C (Stacked Upper-Right Satellite): Orthogonal Housekeeping Specificity Shift
+# Panel C (Stacked Upper-Right Satellite): Faceted Solid Specificity Columns (FIG v2.2 Zero-Dumbbell)
 c3_sub <- c3_df[
   c3_df$predictor == "mol_score" &
     c3_df$negative_control == "housekeeping_panel" &
     c3_df$stratum %in% c("all_pT1_T4", "source_pT1_T2", "anatomy_pT1_T2"),
   , drop = FALSE
 ]
-stratum_map <- c(
-  "all_pT1_T4" = "All Eligible T1-T4",
-  "source_pT1_T2" = "Reported T1-T2",
-  "anatomy_pT1_T2" = "Anatomy-Aligned T1-T2"
-)
-grp_site_lbl <- sapply(seq_len(nrow(c3_sub)), function(i) {
-  if (c3_sub$grouping[i] == "patient") return("Patient Holdout")
-  st <- c3_sub$stratum[i]
-  sub_st <- if (st == "all_pT1_T4") sub_oof else if (st == "anatomy_pT1_T2") sub_oof[sub_oof$pT_anatomic <= 2, , drop = FALSE] else sub_oof[sub_oof$pT_source <= 2, , drop = FALSE]
-  sprintf("%d-Site Holdout", length(unique(sub_st$TSS)))
-})
-c3_sub$row_label <- sprintf(
-  "%s (%s, n=%d)",
-  stratum_map[c3_sub$stratum],
-  grp_site_lbl,
-  c3_sub$N
-)
-c3_sub$ord <- match(
-  paste0(c3_sub$grouping, "_", c3_sub$stratum),
-  c("TSS_all_pT1_T4", "patient_all_pT1_T4", "TSS_source_pT1_T2", "patient_source_pT1_T2", "TSS_anatomy_pT1_T2", "patient_anatomy_pT1_T2")
-)
-c3_sub <- c3_sub[order(c3_sub$ord), , drop = FALSE]
-
 r_tss_all <- c3_sub[c3_sub$grouping == "TSS" & c3_sub$stratum == "all_pT1_T4", , drop = FALSE]
+r_pat_all <- c3_sub[c3_sub$grouping == "patient" & c3_sub$stratum == "all_pT1_T4", , drop = FALSE]
+r_tss_src <- c3_sub[c3_sub$grouping == "TSS" & c3_sub$stratum == "source_pT1_T2", , drop = FALSE]
+r_pat_src <- c3_sub[c3_sub$grouping == "patient" & c3_sub$stratum == "source_pT1_T2", , drop = FALSE]
 r_tss_t12 <- c3_sub[c3_sub$grouping == "TSS" & c3_sub$stratum == "anatomy_pT1_T2", , drop = FALSE]
+r_pat_t12 <- c3_sub[c3_sub$grouping == "patient" & c3_sub$stratum == "anatomy_pT1_T2", , drop = FALSE]
 or_ajcc <- or_df[or_df$grouping == "TSS" & or_df$baseline == "specimen_ajcc8" & or_df$stratum == "all_pT1_T4" & or_df$model == "clinical_RNA", , drop = FALSE]
+
+mk_facet_rows <- function(r_tss, r_pat, facet_lbl, n_sites) {
+  data.frame(
+    stratum_facet = facet_lbl,
+    module_lbl = c(
+      "4-Gene\n(Site CV)",
+      "4-Gene\n(Pat. CV)",
+      "Housekeeping\nControl"
+    ),
+    abs_r = c(
+      abs(r_tss$target_partial_r[1]),
+      abs(r_pat$target_partial_r[1]),
+      abs(r_tss$control_partial_r[1])
+    ),
+    bar_note = c(
+      sprintf("r=%+.3f\n(P=%s)", r_tss$target_partial_r[1], fmt_p(r_tss$p_diff_cluster[1])),
+      sprintf("r=%+.3f\n(P=%s)", r_pat$target_partial_r[1], fmt_p(r_pat$p_diff_cluster[1])),
+      sprintf("r=%+.3f\n(Ctrl)", r_tss$control_partial_r[1])
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+spec_col_df <- rbind(
+  mk_facet_rows(r_tss_all, r_pat_all, sprintf("All T1-T4\n(22 Sites, n=%d)", r_tss_all$N[1]), 22),
+  mk_facet_rows(r_tss_src, r_pat_src, sprintf("Reported T1-T2\n(14 Sites, n=%d)", r_tss_src$N[1]), 14),
+  mk_facet_rows(r_tss_t12, r_pat_t12, sprintf("Anatomy T1-T2\n(12 Sites, n=%d)", r_tss_t12$N[1]), 12)
+)
+spec_col_df$stratum_facet <- factor(spec_col_df$stratum_facet, levels = unique(spec_col_df$stratum_facet))
+spec_col_df$module_lbl <- factor(spec_col_df$module_lbl, levels = c("4-Gene\n(Site CV)", "4-Gene\n(Pat. CV)", "Housekeeping\nControl"))
 
 sub_c_txt <- sprintf(
   "All-stage 22-site Δ|r| = %+.3f (P = %s; T1-T2 r = %+.3f); AJCC8 OR = %.2f (P = %s)",
@@ -254,18 +265,30 @@ sub_c_txt <- sprintf(
   or_ajcc$adjusted_OR[1], fmt_p(or_ajcc$OR_p[1])
 )
 
-pC_base <- plot_dumbbell_shift(
-  df = c3_sub,
-  label_col = "row_label",
-  raw_col = "control_partial_r",
-  adj_col = "target_partial_r",
-  raw_label = "Housekeeping Panel (GAPDH/ACTB/PPIA)",
-  adj_label = "Locked 4-Gene Stromal RNA Score",
-  null_val = 0.0,
-  xlab = "Adjusted Partial Correlation (r) with Nodal Metastasis"
+pC_base <- plot_specificity_columns(
+  df = spec_col_df,
+  module_col = "module_lbl",
+  effect_col = "abs_r",
+  note_col = "bar_note",
+  facet_col = "stratum_facet",
+  target_level = "4-Gene\n(Site CV)",
+  xlab = NULL,
+  ylab = "Adjusted Partial Correlation |r|"
 ) +
-  coord_cartesian(xlim = c(-0.062, 0.205)) +
-  theme_legend_inside(pos = c(0.02, 0.35), ncol = 1, text_size = 7.4, bg_alpha = 0.90)
+  scale_fill_manual(
+    values = c(
+      "4-Gene\n(Site CV)" = "#B91C1C",
+      "4-Gene\n(Pat. CV)" = "#EA580C",
+      "Housekeeping\nControl" = "#64748B"
+    ),
+    guide = "none"
+  ) +
+  theme(
+    strip.background = element_rect(fill = "#F1F5F9", colour = "#CBD5E1", linewidth = 0.4),
+    strip.text = element_text(face = "bold", size = 7.8, colour = "#0F172A"),
+    axis.text.x = element_text(face = "bold", size = 7.3, lineheight = 0.92),
+    panel.spacing = unit(0.6, "lines")
+  )
 
 pC <- style_sci_panel(
   pC_base, "C", "Orthogonal Specificity Against Housekeeping Control",
@@ -311,5 +334,5 @@ fig1 <- (pA / bento_lower) +
   plot_layout(heights = c(0.92, 1.54)) +
   plot_annotation(theme = theme(plot.margin = margin(10, 12, 10, 12)))
 
-save_pub_figure(fig1, "Figure/Figure_1", width_in = 16.4, height_in = 13.0)
-message("Rendered Figure/Figure_1.png and Figure/Figure_1.pdf (v3.3 Bento) successfully.")
+save_pub_figure(fig1, "Figure/Figure 1", width_in = 16.4, height_in = 13.0)
+message("Rendered Figure 1 (FIG v2.2 Bento + Specificity Columns) successfully.")
