@@ -1,21 +1,17 @@
-# egc-wsi-stromal-nodal
+# Computational and Structural Biotechnology Journal (CSBJ) — Code Release
 
-Reproducible computational pathology, multi-omics colocalization, external microarray rank-diagnostic, and exact binomial sample-size analysis & figure-generation code for:
+Custom analysis, same-architecture ablation, and publication figure scripts supporting:
 
-**Direct Weakly Supervised Slide Learning Versus Stromal Transcriptomic Distillation for Gastric Cancer Nodal Metastasis**
+> **Direct Weakly Supervised Slide Learning Versus Privileged Transcriptomic Supervision and Distillation for Gastric Cancer Nodal Risk: A Same-Architecture Multi-Center Benchmark and Cross-Platform Failure Analysis**
 
-Yaobin He, Kairui Liu, Yipei Huang, and Youxing Huang*  
-Department of Abdominal Surgery, The Second Affiliated Hospital of Guangzhou University of Chinese Medicine, Guangzhou 510000, Guangdong Province, P.R. China
+## Repository Layout
 
-## Repository Structure
+- `scripts/gate2_prepare.py`, `scripts/gate2_model.py`, `scripts/gate2_metrics.py`, `scripts/gate2_finalize.py`: Pre-specified TCGA-STAD smooth-muscle-adjusted four-gene discovery screen, nested five-fold 22-site and patient splits, two-stage StRoMA distillation, and direct FR-MIL evaluation.
+- `scripts/abmil_multiseed_benchmark.py`, `scripts/abmil_head_to_head_metrics.py`: Three-seed gated-attention ABMIL and FR-MIL head-to-head comparison with cluster-bootstrap and Nadeau–Bengio training-overlap-corrected intervals.
+- `scripts/same_architecture_abmil_ablation.py`: Post-hoc 11-arm identical-backbone `AttentionMIL(1536->48)` ablation comparing direct pN supervision (Arm A), pure four-gene and 19,231-gene transcriptome-wide RNA distillation (Arms D1–D2), privileged multi-task RNA supervision (Arms B1–B2), label-permuted shuffled negative controls (Arms C1–C2), and pathologic T-stratified within-stage concordance (7,431 same-pT pairs).
+- `scripts/visium_vascular_controls.py` and `scripts/gate3_5/`: Primary human 10x Visium interface colocalization and pan-vascular controls, donor-level single-cell pseudobulk contrasts, CPTAC-GC proteomics, external microarray platform rank diagnostics, and 60-scenario exact binomial ESD sample-size calculations.
+- `scripts/plot_Figure_1.R` through `scripts/plot_Figure_6.R` and `scripts/plot_Graphical_Abstract.py`: Deterministic figure-generation scripts exporting 180 mm @ 500 dpi LZW RGB TIFFs, native Helvetica vector PDFs, and PNG previews.
 
-- `scripts/gate2_*.py`: Nested smooth-muscle- and purity-deconfounded discovery screening, fold-internal stromal RNA teacher construction, two-stage StRoMA optical distillation, and FR-MIL whole-slide training/evaluation in TCGA-STAD.
-- `scripts/gate3_5/`: Primary human 10x Visium tumor-stroma interface partial-rank analysis (`GSE251950`), donor-paired single-cell compartment pseudobulk contrasts (`GSE183904`, `GSE206785`), CPTAC-GC total-proteome regressions (`PDC000614`), external microarray fixed-parameter and multivariable evaluations (`GSE62254`, `GSE84437`, `GSE13861`), and 60-scenario exact binomial sample-size calculations for archived eCuraC-2 endoscopic resection specimens.
-- `scripts/abmil_multiseed_benchmark.py` & `scripts/abmil_head_to_head_metrics.py`: Same-fold gated-attention ABMIL multi-seed benchmark, direct head-to-head paired contrasts, Nadeau-Bengio training-overlap-corrected fold intervals, and constant-prevalence Null Brier benchmarks.
-- `scripts/visium_vascular_controls.py`: Primary human 10x Visium pan-vascular endothelial specificity controls (`PECAM1`, `CD34`, `VWF`).
-- `scripts/plot_Figure_1.R` .. `scripts/plot_Figure_5.R` & `scripts/plot_Graphical_Abstract.py`: Complete publication figure and pure-vector Graphical Abstract rendering scripts.
-- `fig_primitives/`: Shared R (`ggplot2`/`patchwork`/`ComplexHeatmap`) and Python SVG figure composition utilities.
+## Data Access & Compliance
 
-## Public Data Access
-
-No individual-level patient records are redistributed in this code repository. All analyzed cohorts are publicly available from NCI Genomic Data Commons (`TCGA-STAD`), HuggingFace (`MahmoodLab/UNI2-h-features`), NCBI GEO (`GSE62254`, `GSE84437`, `GSE13861`, `GSE251950`, `GSE183904`, `GSE206785`), NCI Proteomic Data Commons / LinkedOmics (`PDC000614` / `CPTAC-GC`), Broad Institute DepMap (`24Q4`), and the ICLAC v14 registry as detailed in the manuscript Data Availability statement.
+No individual-level restricted patient data or raw WSI tiles are redistributed in this repository. All analyzed public datasets are cited by official accession number in the manuscript Data Availability section.

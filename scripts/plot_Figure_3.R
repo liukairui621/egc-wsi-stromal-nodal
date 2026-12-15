@@ -1,9 +1,8 @@
 #!/usr/bin/env Rscript
 # ==============================================================================
-# plot_Figure_3.R (FIG v3.3 — 2D Spanning Bento `bento_5_hero_tl` & Inside Legends)
-# Primary Gastric Tumor 10x Visium Interface Colocalization, Donor-Paired scRNA-seq,
-# and Bulk Total-Proteome Boundary
-# Dynamically reads exact values from results/ and plot_data/ (zero hardcoded stats)
+# plot_Figure_3.R (FIG v2.2 — Same-Architecture ABMIL Privileged RNA Ablation
+# & pT-Stratified Depth-Confounding Audit; Zero Banned Sticks, Native Helvetica)
+# Dynamically reads exact Path 1 tables from Code/path1_ablation_data/
 # ==============================================================================
 
 suppressPackageStartupMessages({
@@ -11,290 +10,509 @@ suppressPackageStartupMessages({
   library(patchwork)
   library(grid)
   library(ggrepel)
-  library(ggdist)
-  library(ggrastr)
 })
 
-source("./fig_primitives/sci_pub_plot_primitives.R")
+source("/Users/liukr/.gemini/config/skills/fig/scripts/sci_pub_plot_primitives.R")
 
-save_pub_figure <- function(fig_obj, out_stem, width_in, height_in) {
-  stem_name <- basename(out_stem)
-  save_sci_figure(
-    plot_obj = fig_obj,
-    tiff_path = file.path("Figure", "All_Figures_TIFF", paste0(stem_name, ".tiff")),
-    width_in = width_in,
-    height_in = height_in,
-    png_path = file.path("Figure", "PNG_Previews", paste0(stem_name, ".png")),
-    pdf_path = file.path("Figure", "PDF_Vector", paste0(stem_name, ".pdf")),
-    tiff_dpi = 600,
-    png_dpi = 300,
-    pdf_backend = "native_helvetica"
-  )
+args <- commandArgs(trailingOnly = TRUE)
+proj_dir <- if (length(args) >= 1) args[1] else "/Volumes/LKR/BioWorkstation/projects/胃肠预测/胃癌早期预测/胃癌早期预测_CSBJ_Submission"
+p1_dir   <- file.path(proj_dir, "Code", "path1_ablation_data")
+
+oof_df  <- read.delim(file.path(p1_dir, "ablation_oof.tsv"), stringsAsFactors = FALSE, check.names = FALSE)
+summ_df <- read.delim(file.path(p1_dir, "ablation_summary.tsv"), stringsAsFactors = FALSE, check.names = FALSE)
+pair_df <- read.delim(file.path(p1_dir, "ablation_paired_deltas.tsv"), stringsAsFactors = FALSE, check.names = FALSE)
+pt_df   <- read.delim(file.path(p1_dir, "pt_stratified_diagnostic.tsv"), stringsAsFactors = FALSE, check.names = FALSE)
+
+compute_auc_vec <- function(y, p) {
+  n1 <- sum(y == 1)
+  n0 <- sum(y == 0)
+  if (n1 == 0 || n0 == 0) return(NA_real_)
+  (sum(rank(p)[y == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
 }
 
-fmt_p <- function(p) {
-  ifelse(is.na(p), "NA", ifelse(p < 0.001, sprintf("%.2e", p), sprintf("%.4f", p)))
-}
-
-spots_df <- read.delim("plot_data/gate3_visium_interface_spots.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-vis_don  <- read.delim("plot_data/gate3_visium_donor_summary.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-vis_test <- read.delim("results/gate3_visium_donor_tests.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-vas_don  <- read.delim("plot_data/r1_a2_visium_donors.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-vas_test <- read.delim("results/r1_a2_visium_vascular_tests.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-spat_den <- read.delim("metadata/mca/spatial_denominator_readback.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-sc_cont  <- read.delim("results/gate3_scrna_paired_contrasts.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-cptac_pt <- read.delim("plot_data/gate3_cptac_protein_patients.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-cptac_df <- read.delim("results/gate3_cptac_protein_pN.tsv", stringsAsFactors = FALSE, check.names = FALSE)
-
-prim_row <- spat_den[spat_den$population == "Primary tumor", , drop = FALSE]
-n_prim_donors <- as.integer(prim_row$donors[1])
-n_prim_tissue <- as.integer(prim_row$tissue_spots[1])
-n_prim_interf <- as.integer(prim_row$interface_spots[1])
-
-# Panel A (2-Subrow Top-Left Bento Hero): Primary Tumor 55 μm Visium Spatial Zones (GC1 over GC2)
-vis_rep <- spots_df[spots_df$lesion == "primary" & spots_df$donor_id %in% c("GC1", "GC2"), , drop = FALSE]
-rep_list <- lapply(c("GC1", "GC2"), function(did) {
-  d <- vis_rep[vis_rep$donor_id == did, , drop = FALSE]
-  d$x_au <- (d$px_x - min(d$px_x)) / 1000.0
-  d$y_au <- (max(d$px_y) - d$px_y) / 1000.0
-  d$slice_lbl <- sprintf("%s (%s, Primary Tumor)\n%s Interface Spots", did, d$sample_id[1], format(sum(as.logical(d$interface_spot)), big.mark = ","))
-  d
-})
-vis_sub <- do.call(rbind, rep_list)
-vis_sub$band_clean <- gsub("_", " ", vis_sub$band)
-vis_sub$band_clean <- factor(vis_sub$band_clean, levels = unique(vis_sub$band_clean))
-
-pA_raw <- ggplot(vis_sub, aes(x = x_au, y = y_au, colour = band_clean)) +
-  ggrastr::geom_point_rast(size = 0.85, alpha = 0.90, raster.dpi = 300) +
-  scale_colour_manual(values = get_sci_palette("teal_coral", length(levels(vis_sub$band_clean))), name = "Spatial Zone") +
-  coord_equal() +
-  facet_wrap(~slice_lbl, ncol = 1) +
-  labs(x = "Tissue X Coordinate (55 μm Spot Grid, a.u.)", y = "Tissue Y Coordinate (a.u.)") +
-  theme_sci_pub(base_size = 9.0, legend_pos = "bottom") +
-  theme(strip.text = element_text(size = 8.0, face = "bold")) +
-  guides(colour = guide_legend(nrow = 2, override.aes = list(size = 2.8)))
-
-pA <- style_sci_panel(
-  pA_raw, "A",
-  "Primary Tumor 55 μm Visium Interface Zones",
-  subtitle_text = sprintf("%d Primary Donors (%s Interface / %s Tissue Spots)",
-                          n_prim_donors, format(n_prim_interf, big.mark = ","), format(n_prim_tissue, big.mark = ","))
+# ==============================================================================
+# Panel A: Same-Architecture ABMIL 11-Arm Benchmark (All 3 Seeds + Mean Bars + RNA Ceilings)
+# ==============================================================================
+arm_order <- c(
+  "A_HE_only",
+  "D1_distill_4gene", "D2_distill_txwide",
+  "B1_aux_4gene_L025", "C1_shuf_4gene_L025",
+  "B1_aux_4gene_L050", "C1_shuf_4gene_L050",
+  "B2_aux_txwide_L025", "C2_shuf_txwide_L025",
+  "B2_aux_txwide_L050", "C2_shuf_txwide_L050"
+)
+arm_labels <- c(
+  "A_HE_only"           = "Direct pN\n(Arm A)",
+  "D1_distill_4gene"    = "Distill 4G\n(D1)",
+  "D2_distill_txwide"   = "Distill Tx\n(D2)",
+  "B1_aux_4gene_L025"   = "4G Aux\n0.25 (B1)",
+  "C1_shuf_4gene_L025"  = "4G Shuf\n0.25 (C1)",
+  "B1_aux_4gene_L050"   = "4G Aux\n0.50 (B1)",
+  "C1_shuf_4gene_L050"  = "4G Shuf\n0.50 (C1)",
+  "B2_aux_txwide_L025"  = "Tx Aux\n0.25 (B2)",
+  "C2_shuf_txwide_L025" = "Tx Shuf\n0.25 (C2)",
+  "B2_aux_txwide_L050"  = "Tx Aux\n0.50 (B2)",
+  "C2_shuf_txwide_L050" = "Tx Shuf\n0.50 (C2)"
+)
+arm_family <- c(
+  "A_HE_only"           = "Direct H&E pN (A)",
+  "D1_distill_4gene"    = "Pure RNA Distillation (D1/D2)",
+  "D2_distill_txwide"   = "Pure RNA Distillation (D1/D2)",
+  "B1_aux_4gene_L025"   = "Privileged Real RNA Aux (B1/B2)",
+  "C1_shuf_4gene_L025"  = "Shuffled Negative Control (C1/C2)",
+  "B1_aux_4gene_L050"   = "Privileged Real RNA Aux (B1/B2)",
+  "C1_shuf_4gene_L050"  = "Shuffled Negative Control (C1/C2)",
+  "B2_aux_txwide_L025"  = "Privileged Real RNA Aux (B1/B2)",
+  "C2_shuf_txwide_L025" = "Shuffled Negative Control (C1/C2)",
+  "B2_aux_txwide_L050"  = "Privileged Real RNA Aux (B1/B2)",
+  "C2_shuf_txwide_L050" = "Shuffled Negative Control (C1/C2)"
 )
 
-# Panel B (Stacked Top-Right Upper): GC1 Interface Co-Expression Map
-gc1_if <- vis_sub[vis_sub$donor_id == "GC1", , drop = FALSE]
-b_long <- rbind(
-  data.frame(
-    x_au = gc1_if$x_au, y_au = gc1_if$y_au,
-    is_if = as.logical(gc1_if$interface_spot),
-    val = as.numeric(scale(gc1_if$Frontier_Crosslink_RNA)),
-    readout = "Locked 4-Gene Stromal\nRemodeling Score",
-    stringsAsFactors = FALSE
-  ),
-  data.frame(
-    x_au = gc1_if$x_au, y_au = gc1_if$y_au,
-    is_if = as.logical(gc1_if$interface_spot),
-    val = as.numeric(scale(gc1_if$lymphatic_4_marker_rank_mean)),
-    readout = "4-Gene Lymphangiogenic Score\n(LYVE1 / PROX1 / VEGFC / FLT4)",
-    stringsAsFactors = FALSE
+seed_pts <- do.call(rbind, lapply(c("TSS", "patient"), function(grp) {
+  do.call(rbind, lapply(arm_order, function(arm_nm) {
+    sub <- oof_df[oof_df$grouping == grp & oof_df$arm == arm_nm, , drop = FALSE]
+    do.call(rbind, lapply(sort(unique(sub$seed)), function(sd) {
+      q <- sub[sub$seed == sd, , drop = FALSE]
+      data.frame(
+        grouping = grp,
+        arm = arm_nm,
+        seed = sd,
+        auc = compute_auc_vec(q$pN_plus, q$standalone_prob),
+        stringsAsFactors = FALSE
+      )
+    }))
+  }))
+}))
+
+seed_max <- aggregate(auc ~ grouping + arm, data = seed_pts, FUN = max)
+names(seed_max)[3] <- "seed_auc_max"
+
+bar_a <- summ_df[summ_df$stratum == "all_pT1_T4" & summ_df$arm %in% arm_order, , drop = FALSE]
+bar_a <- merge(bar_a, seed_max, by = c("grouping", "arm"), all.x = TRUE)
+bar_a$lbl_y <- pmax(bar_a$auc_he_cal_mean3 + bar_a$auc_he_cal_sd3, bar_a$seed_auc_max) + 0.011
+
+bar_a$grp_lbl <- ifelse(bar_a$grouping == "TSS", "22-Site Holdout (N = 322)", "Patient Holdout (N = 322)")
+seed_pts$grp_lbl <- ifelse(seed_pts$grouping == "TSS", "22-Site Holdout (N = 322)", "Patient Holdout (N = 322)")
+
+bar_a$grp_lbl <- factor(bar_a$grp_lbl, levels = c("22-Site Holdout (N = 322)", "Patient Holdout (N = 322)"))
+seed_pts$grp_lbl <- factor(seed_pts$grp_lbl, levels = c("22-Site Holdout (N = 322)", "Patient Holdout (N = 322)"))
+
+bar_a$arm_lbl <- factor(arm_labels[bar_a$arm], levels = unname(arm_labels[arm_order]))
+seed_pts$arm_lbl <- factor(arm_labels[seed_pts$arm], levels = unname(arm_labels[arm_order]))
+bar_a$family <- factor(
+  arm_family[bar_a$arm],
+  levels = c(
+    "Direct H&E pN (A)",
+    "Pure RNA Distillation (D1/D2)",
+    "Privileged Real RNA Aux (B1/B2)",
+    "Shuffled Negative Control (C1/C2)"
   )
 )
-b_long$val_cap <- pmax(pmin(b_long$val, 2.2), -2.2)
-b_long$readout <- factor(b_long$readout, levels = unique(b_long$readout))
 
-pB_raw <- ggplot(b_long, aes(x = x_au, y = y_au)) +
-  ggrastr::geom_point_rast(data = b_long[!b_long$is_if, , drop = FALSE], aes(x = x_au, y = y_au), colour = "#E2E8F0", size = 0.58, raster.dpi = 300) +
-  ggrastr::geom_point_rast(data = b_long[b_long$is_if, , drop = FALSE], aes(x = x_au, y = y_au, colour = val_cap), size = 0.82, raster.dpi = 300) +
-  scale_colour_gradient2(low = "#1D4ED8", mid = "#F8FAFC", high = "#B91C1C", midpoint = 0, limits = c(-2.2, 2.2), name = "Interface Z") +
-  coord_equal() +
-  facet_wrap(~readout, nrow = 1) +
-  labs(x = "GC1 Primary Slice X (55 μm Grid, a.u.)", y = "GC1 Slice Y (a.u.)") +
-  theme_sci_pub(base_size = 8.8, legend_pos = "right") +
-  theme(strip.text = element_text(size = 8.1, face = "bold"))
+ref_lines <- do.call(rbind, lapply(c("TSS", "patient"), function(grp) {
+  r4  <- summ_df[summ_df$grouping == grp & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "REF_RNA_4gene_only", "auc_he_cal_main"][1]
+  rtx <- summ_df[summ_df$grouping == grp & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "REF_RNA_txwide_only", "auc_he_cal_main"][1]
+  ra  <- summ_df[summ_df$grouping == grp & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "A_HE_only", "auc_he_cal_mean3"][1]
+  gl  <- ifelse(grp == "TSS", "22-Site Holdout (N = 322)", "Patient Holdout (N = 322)")
+  data.frame(
+    grp_lbl = factor(rep(gl, 3), levels = c("22-Site Holdout (N = 322)", "Patient Holdout (N = 322)")),
+    yint = c(ra, r4, rtx),
+    ref_type = c("Arm A mean", "4-Gene RNA OOF", "Tx-Wide RNA OOF"),
+    lbl = c(
+      sprintf("Arm A %.3f", ra),
+      sprintf("4G RNA %.3f", r4),
+      sprintf("Tx RNA %.3f", rtx)
+    ),
+    y_txt = c(ra + 0.008, r4 + 0.005, rtx - 0.006),
+    col_hex = c("#1D4ED8", "#B45309", "#6D28D9"),
+    stringsAsFactors = FALSE
+  )
+}))
 
-pB <- style_sci_panel(
-  pB_raw, "B",
-  "Spatial Interface Stromal & Lymphatic Co-Expression",
-  subtitle_text = "Representative Primary Tumor Donor GC1 (GSM7990473)"
+fam_cols <- c(
+  "Direct H&E pN (A)"                 = "#1D4ED8",
+  "Pure RNA Distillation (D1/D2)"     = "#64748B",
+  "Privileged Real RNA Aux (B1/B2)"   = "#0F766E",
+  "Shuffled Negative Control (C1/C2)" = "#CBD5E1"
 )
 
-# Panel C (Stacked Top-Right Lower): 9 Independent Primary Donors Partial-Rank Distributions (+ Pan-Vascular Control)
-keep_c <- c(
-  "axis_vs_PROX1",
-  "axis_vs_FLT4",
-  "axis_vs_lymphatic4",
-  "axis_vs_vascular3",
-  "FAP_vs_COL11A1",
-  "axis_vs_VEGFC",
-  "axis_vs_StiffCalc",
-  "axis_vs_LYVE1"
-)
-lbl_c_map <- c(
-  "axis_vs_PROX1"      = "Score vs PROX1",
-  "axis_vs_FLT4"       = "Score vs FLT4",
-  "axis_vs_lymphatic4" = "Score vs Lymphatic-4",
-  "axis_vs_vascular3"  = "Score vs Vascular-3",
-  "FAP_vs_COL11A1"     = "FAP-COL11A1 Coupling",
-  "axis_vs_VEGFC"      = "Score vs VEGFC",
-  "axis_vs_StiffCalc"  = "Score vs StiffCalc Ref.",
-  "axis_vs_LYVE1"      = "Score vs LYVE1"
-)
-vd_orig <- vis_don[vis_don$lesion == "primary" & vis_don$contrast %in% keep_c, c("donor_id", "contrast", "effect"), drop = FALSE]
-vd_vas  <- vas_don[vas_don$lesion == "primary" & vas_don$contrast == "axis_vs_vascular3", c("donor_id", "contrast", "effect"), drop = FALSE]
-vd_sub  <- rbind(vd_orig, vd_vas)
-vd_sub$eff_num <- as.numeric(vd_sub$effect)
-vd_sub$dir_grp <- ifelse(vd_sub$eff_num > 0, "Positive Donor (> 0)", "Zero / Negative (<= 0)")
-vd_sub$label_clean <- factor(lbl_c_map[vd_sub$contrast], levels = rev(unname(lbl_c_map[keep_c])))
+tss_r4 <- summ_df[summ_df$grouping == "TSS" & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "REF_RNA_4gene_only", "auc_he_cal_main"][1]
+tss_rtx <- summ_df[summ_df$grouping == "TSS" & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "REF_RNA_txwide_only", "auc_he_cal_main"][1]
+tss_a <- summ_df[summ_df$grouping == "TSS" & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "A_HE_only", "auc_he_cal_mean3"][1]
 
-vt_orig <- vis_test[vis_test$contrast %in% keep_c, c("contrast", "positive", "N_independent", "p_value", "p_holm"), drop = FALSE]
-vt_vas_row <- vas_test[vas_test$contrast == "axis_vs_vascular3", , drop = FALSE]
-vt_diff_row <- vas_test[vas_test$contrast == "lymphatic4_minus_vascular3", , drop = FALSE]
-vt_vas <- data.frame(
-  contrast = "axis_vs_vascular3",
-  positive = vt_vas_row$positive[1],
-  N_independent = vt_vas_row$N_independent[1],
-  p_value = vt_vas_row$p_value[1],
-  p_holm = NA_real_,
-  stringsAsFactors = FALSE
+bar_a$x_num <- as.numeric(bar_a$arm_lbl)
+seed_pts$x_num <- as.numeric(seed_pts$arm_lbl)
+# Avoid label colliding with 4G RNA dashed line on Patient D1
+bar_a$lbl_y <- ifelse(
+  bar_a$grouping == "patient" & bar_a$arm == "D1_distill_4gene",
+  bar_a$lbl_y + 0.011,
+  bar_a$lbl_y
 )
-vt_all <- rbind(vt_orig, vt_vas)
-vt_sub <- vt_all[match(keep_c, vt_all$contrast), , drop = FALSE]
-vt_sub$label_clean <- factor(lbl_c_map[vt_sub$contrast], levels = levels(vd_sub$label_clean))
-vt_sub$stat_badge <- ifelse(
-  is.na(vt_sub$p_holm),
-  sprintf("%d/%d+  P=%s (Δ vs Lym P=%s)", as.integer(vt_sub$positive), as.integer(vt_sub$N_independent), fmt_p(vt_sub$p_value), fmt_p(vt_diff_row$p_value[1])),
-  sprintf("%d/%d+  P=%s (Holm %s)", as.integer(vt_sub$positive), as.integer(vt_sub$N_independent), fmt_p(vt_sub$p_value), fmt_p(vt_sub$p_holm))
-)
-xmax_c <- max(vd_sub$eff_num, na.rm = TRUE)
-xmin_c <- min(vd_sub$eff_num, na.rm = TRUE)
 
-pC_raw <- ggplot(vd_sub, aes(x = eff_num, y = label_clean)) +
-  geom_vline(xintercept = 0, linetype = "dashed", colour = "#475569", linewidth = 0.5) +
-  geom_boxplot(
-    width = 0.38, outlier.shape = NA, fill = "#F8FAFC", colour = "#0F172A",
-    linewidth = 0.48
+pA_base <- ggplot(bar_a, aes(x = x_num, y = auc_he_cal_mean3, fill = family)) +
+  geom_rect(
+    aes(xmin = x_num - 0.33, xmax = x_num + 0.33, ymin = 0.45, ymax = auc_he_cal_mean3),
+    colour = "#0F172A", linewidth = 0.35, alpha = 0.86
   ) +
-  geom_jitter(
-    aes(colour = dir_grp), height = 0.12, width = 0, size = 2.25, alpha = 0.92
+  geom_errorbar(
+    aes(ymin = auc_he_cal_mean3 - auc_he_cal_sd3, ymax = auc_he_cal_mean3 + auc_he_cal_sd3),
+    width = 0.20, linewidth = 0.42, colour = "#0F172A"
+  ) +
+  geom_point(
+    data = seed_pts,
+    aes(x = x_num, y = auc),
+    inherit.aes = FALSE,
+    position = position_jitter(width = 0.13, height = 0, seed = 42),
+    size = 1.60, shape = 21, fill = "#FFFFFF", colour = "#0F172A", stroke = 0.52
   ) +
   geom_text(
-    data = vt_sub,
-    aes(x = xmax_c + 0.020, y = label_clean, label = stat_badge),
-    inherit.aes = FALSE, hjust = 0, vjust = 0.5, size = 2.28, fontface = "bold", colour = "#1E293B"
+    aes(y = lbl_y, label = sprintf("%.3f", auc_he_cal_mean3)),
+    size = 2.25, fontface = "bold", colour = "#0F172A", vjust = 0
   ) +
-  scale_colour_manual(
-    values = c("Positive Donor (> 0)" = "#B91C1C", "Zero / Negative (<= 0)" = "#64748B"),
-    name = NULL
+  geom_hline(
+    data = ref_lines,
+    aes(yintercept = yint, colour = col_hex),
+    linetype = rep(c("dotted", "dashed", "dotdash"), 2),
+    linewidth = 0.50, show.legend = FALSE
   ) +
-  coord_cartesian(xlim = c(xmin_c - 0.015, xmax_c + 0.195), clip = "on") +
-  labs(
-    x = sprintf("Within-Donor Interface Partial-Rank Correlation (%d Primary Donors)", n_prim_donors),
-    y = NULL
+  geom_label(
+    data = ref_lines[ref_lines$ref_type != "Arm A mean", ],
+    aes(x = 11.55, y = y_txt, label = lbl, colour = col_hex),
+    inherit.aes = FALSE, size = 2.10, fontface = "bold", hjust = 0,
+    fill = "#FFFFFF", label.size = 0, label.padding = unit(0.8, "pt"), show.legend = FALSE
   ) +
-  theme_sci_pub(base_size = 8.8, legend_pos = "none") +
-  theme_legend_inside("topleft", ncol = 1, text_size = 7.2, bg_alpha = 0.88) +
-  theme(axis.text.y = element_text(face = "bold", size = 8.0))
+  scale_x_continuous(
+    breaks = seq_along(arm_order),
+    labels = unname(arm_labels[arm_order]),
+    expand = expansion(add = c(0.50, 1.85))
+  ) +
+  scale_fill_manual(values = fam_cols, name = NULL) +
+  scale_colour_identity() +
+  facet_wrap(~grp_lbl, ncol = 1) +
+  coord_cartesian(ylim = c(0.45, 0.728), clip = "on") +
+  scale_y_continuous(breaks = seq(0.45, 0.70, by = 0.05), expand = expansion(mult = c(0.0, 0.03))) +
+  labs(x = NULL, y = "Standalone H&E Out-of-Fold AUC") +
+  theme_sci_pub(base_size = 8.4) +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 7.2, face = "bold"),
+    legend.key.size = unit(3.1, "mm"),
+    legend.margin = margin(2, 0, 0, 0),
+    strip.background = element_rect(fill = "#F1F5F9", colour = "#CBD5E1", linewidth = 0.4),
+    strip.text = element_text(face = "bold", size = 8.1, colour = "#0F172A"),
+    axis.text.x = element_text(size = 7.0, face = "bold", lineheight = 0.92),
+    panel.spacing = unit(0.65, "lines"),
+    plot.margin = margin(4, 6, 4, 4)
+  )
 
-pC <- style_sci_panel(
-  pC_raw, "C",
-  "Primary Donor Spatial Partial-Rank & Vascular Control",
-  subtitle_text = "GSE251950 (Lymphatic-4 plus PECAM1/CD34/VWF Vascular-3 Control)"
+sub_a <- sprintf(
+  "Fixed AttentionMIL (3 seeds, dots); 22-site bulk RNA ceilings (4G %.3f, Tx %.3f) stay below direct H&E (%.3f)",
+  tss_r4, tss_rtx, tss_a
+)
+pA <- style_sci_panel(
+  pA_base, "A", "Same-Architecture ABMIL 11-Arm Benchmark (H&E-Only Inference)",
+  subtitle_text = sub_a
 )
 
-# Panel D (Bottom-Left Wide 1.28): Donor-Paired Single-Cell Compartment Enrichment Dot-Heatmap
-sc_sub <- sc_cont[
-  sc_cont$minimum_cells == 10 &
-    sc_cont$comparison_set == "all_available_pairwise" &
-    sc_cont$estimand %in% c("Frontier_Crosslink_RNA", "COL11A1", "FAP", "PDPN", "LOXL2") &
-    sc_cont$contrast %in% c("CAF_minus_Tumor_source_epithelium", "CAF_minus_SMC_marker_proxy", "CAF_minus_SMC"),
-  , drop = FALSE
-]
-sc_sub$col_lbl <- ifelse(
-  sc_sub$source == "GSE183904" & sc_sub$contrast == "CAF_minus_Tumor_source_epithelium",
-  sprintf("GSE183904 CAF vs Epi (N=%d)", sc_sub$N_independent),
-  ifelse(
-    sc_sub$source == "GSE183904",
-    sprintf("GSE183904 CAF vs SMC (N=%d)", sc_sub$N_independent),
-    ifelse(
-      sc_sub$source == "GSE206785" & sc_sub$contrast == "CAF_minus_Tumor_source_epithelium",
-      sprintf("GSE206785 CAF vs Epi (N=%d)", sc_sub$N_independent),
-      sprintf("GSE206785 CAF vs SMC (N=%d)", sc_sub$N_independent)
-    )
+# ==============================================================================
+# Panel B: Per-Fold Paired Delta-AUC Matrix (22-Site TSS, 5 Outer Folds + 3-Seed Ens.)
+# ==============================================================================
+key_c <- c(
+  "A_HE_only - D1_distill_4gene",
+  "A_HE_only - D2_distill_txwide",
+  "B2_aux_txwide_L025 - A_HE_only",
+  "C2_shuf_txwide_L025 - A_HE_only",
+  "B2_aux_txwide_L025 - C2_shuf_txwide_L025",
+  "B1_aux_4gene_L050 - C1_shuf_4gene_L050",
+  "B1_aux_4gene_L025 - C1_shuf_4gene_L025"
+)
+c_lbls <- c(
+  "A_HE_only - D1_distill_4gene"            = "Direct A - Distill 4G (D1)",
+  "A_HE_only - D2_distill_txwide"           = "Direct A - Distill Tx (D2)",
+  "B2_aux_txwide_L025 - A_HE_only"          = "Tx Aux 0.25 (B2) - Direct A",
+  "C2_shuf_txwide_L025 - A_HE_only"         = "Tx Shuf 0.25 (C2) - Direct A",
+  "B2_aux_txwide_L025 - C2_shuf_txwide_L025"= "Net Tx Gain (B2 - C2, 0.25)",
+  "B1_aux_4gene_L050 - C1_shuf_4gene_L050"  = "Net 4G Gain (B1 - C1, 0.50)",
+  "B1_aux_4gene_L025 - C1_shuf_4gene_L025"  = "Net 4G Gain (B1 - C1, 0.25)"
+)
+
+p_tss <- pair_df[pair_df$grouping == "TSS" & pair_df$stratum == "all_pT1_T4" & pair_df$eval_mode == "standalone_HE_cal" & pair_df$contrast %in% key_c, , drop = FALSE]
+mat_b_rows <- do.call(rbind, lapply(key_c, function(cn) {
+  r <- p_tss[p_tss$contrast == cn, , drop = FALSE][1, ]
+  fvals <- as.numeric(strsplit(r$fold_deltas_3ens, ",")[[1]])
+  ens_v <- r$delta_3seed_ens
+  ov_p  <- r$overlap_p_3ens
+  pf    <- r$pos_folds_3ens
+  ens_txt <- if (!is.na(ov_p) && ov_p < 0.05) {
+    sprintf("%+.3f*\n(%d/5; P=%.3f)", ens_v, pf, ov_p)
+  } else {
+    sprintf("%+.3f\n(%d/5; P=%.2f)", ens_v, pf, ov_p)
+  }
+  data.frame(
+    contrast = rep(cn, 6),
+    row_lbl = rep(unname(c_lbls[cn]), 6),
+    col_lbl = c("Fold 1\n(n=104)", "Fold 2\n(n=72)", "Fold 3\n(n=52)", "Fold 4\n(n=51)", "Fold 5\n(n=43)", "3-Seed Ens.\n(Overlap P)"),
+    val = c(fvals, ens_v),
+    txt = c(sprintf("%+.3f", fvals), ens_txt),
+    is_ens = c(rep(FALSE, 5), TRUE),
+    stringsAsFactors = FALSE
+  )
+}))
+mat_b_rows$row_lbl <- factor(mat_b_rows$row_lbl, levels = rev(unname(c_lbls[key_c])))
+mat_b_rows$col_lbl <- factor(
+  mat_b_rows$col_lbl,
+  levels = c("Fold 1\n(n=104)", "Fold 2\n(n=72)", "Fold 3\n(n=52)", "Fold 4\n(n=51)", "Fold 5\n(n=43)", "3-Seed Ens.\n(Overlap P)")
+)
+mat_b_rows$val_cap <- pmax(pmin(mat_b_rows$val, 0.22), -0.22)
+mat_b_rows$txt_col <- ifelse(abs(mat_b_rows$val_cap) > 0.13, "#FFFFFF", "#0F172A")
+
+r_ad1 <- p_tss[p_tss$contrast == "A_HE_only - D1_distill_4gene", , drop = FALSE][1, ]
+r_b2c2 <- p_tss[p_tss$contrast == "B2_aux_txwide_L025 - C2_shuf_txwide_L025", , drop = FALSE][1, ]
+sub_b <- sprintf(
+  "Direct A vs D1: %+.3f (%d/5 folds, overlap P = %.3f*); Net B2-C2: %+.3f (P = %.2f)",
+  r_ad1$delta_3seed_ens, r_ad1$pos_folds_3ens, r_ad1$overlap_p_3ens,
+  r_b2c2$delta_3seed_ens, r_b2c2$overlap_p_3ens
+)
+
+pB_base <- ggplot(mat_b_rows, aes(x = col_lbl, y = row_lbl, fill = val_cap)) +
+  geom_tile(colour = "#FFFFFF", linewidth = 0.85) +
+  geom_tile(data = mat_b_rows[mat_b_rows$is_ens, ], colour = "#0F172A", linewidth = 0.78, fill = NA) +
+  geom_text(aes(label = txt, colour = txt_col, fontface = ifelse(is_ens, "bold", "plain")), size = 2.38, lineheight = 0.90) +
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "#F8FAFC", high = "#B2182B",
+    midpoint = 0, limits = c(-0.22, 0.22),
+    name = "Paired Delta AUC"
+  ) +
+  scale_colour_identity() +
+  scale_x_discrete(expand = c(0, 0)) +
+  scale_y_discrete(expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_sci_pub(base_size = 8.4) +
+  theme(
+    legend.position = "bottom",
+    legend.key.width = unit(22, "mm"),
+    legend.key.height = unit(2.8, "mm"),
+    legend.title = element_text(size = 7.4, face = "bold"),
+    legend.text = element_text(size = 6.9),
+    axis.text.x = element_text(size = 7.1, face = "bold", lineheight = 0.92),
+    axis.text.y = element_text(size = 7.4, face = "bold"),
+    panel.grid = element_blank(),
+    axis.line = element_blank(),
+    axis.ticks = element_blank()
+  )
+
+pB <- style_sci_panel(
+  pB_base, "B", "Per-Fold Paired Delta-AUC Matrix (22-Site TSS)",
+  subtitle_text = sub_b
+)
+
+# ==============================================================================
+# Panel C: Auxiliary Visual RNA Fidelity (rho) vs Net Standalone H&E Delta-AUC
+# ==============================================================================
+sc_rows <- do.call(rbind, lapply(c("TSS", "patient"), function(grp) {
+  a_mean <- summ_df[summ_df$grouping == grp & summ_df$stratum == "all_pT1_T4" & summ_df$arm == "A_HE_only", "auc_he_cal_mean3"][1]
+  sub <- summ_df[summ_df$grouping == grp & summ_df$stratum == "all_pT1_T4" & summ_df$arm %in% setdiff(arm_order, "A_HE_only"), , drop = FALSE]
+  data.frame(
+    grouping = ifelse(grp == "TSS", "22-Site TSS", "Patient CV"),
+    arm = sub$arm,
+    short_lbl = unname(c(
+      "D1_distill_4gene"    = "D1 (4G)",
+      "D2_distill_txwide"   = "D2 (Tx)",
+      "B1_aux_4gene_L025"   = "B1 0.25",
+      "B1_aux_4gene_L050"   = "B1 0.50",
+      "C1_shuf_4gene_L025"  = "C1 0.25",
+      "C1_shuf_4gene_L050"  = "C1 0.50",
+      "B2_aux_txwide_L025"  = "B2 0.25",
+      "B2_aux_txwide_L050"  = "B2 0.50",
+      "C2_shuf_txwide_L025" = "C2 0.25",
+      "C2_shuf_txwide_L050" = "C2 0.50"
+    )[sub$arm]),
+    family = unname(arm_family[sub$arm]),
+    rho = sub$aux_rna_rho_mean3,
+    delta_vs_a = sub$auc_he_cal_mean3 - a_mean,
+    stringsAsFactors = FALSE
+  )
+}))
+sc_rows$family <- factor(
+  sc_rows$family,
+  levels = c(
+    "Pure RNA Distillation (D1/D2)",
+    "Privileged Real RNA Aux (B1/B2)",
+    "Shuffled Negative Control (C1/C2)"
   )
 )
-est_map <- c(
-  "Frontier_Crosslink_RNA" = "4-Gene Stromal Score",
-  "FAP" = "FAP",
-  "PDPN" = "PDPN",
-  "LOXL2" = "LOXL2",
-  "COL11A1" = "COL11A1"
-)
-sc_sub$row_lbl <- factor(est_map[sc_sub$estimand], levels = rev(unname(est_map)))
-sc_sub$col_lbl <- factor(sc_sub$col_lbl, levels = unique(sc_sub$col_lbl))
-sc_sub$is_nd <- is.na(sc_sub$p_holm)
+sc_rows$grouping <- factor(sc_rows$grouping, levels = c("22-Site TSS", "Patient CV"))
 
-pD <- plot_effect_dot_heatmap(
-  df = sc_sub,
-  row_col = "row_lbl",
-  col_col = "col_lbl",
-  effect_col = "effect",
-  p_col = "p_holm",
-  nd_col = "is_nd",
-  effect_lim = 5.5,
-  effect_name = "Median ΔExpr",
-  subtitle = "Donor-Paired Pseudobulk Median Δlog1p(CPM) (>= 10 Cells/Comp.; Holm P)",
-  tag = "D",
-  title = "Donor-Paired Single-Cell Compartment Enrichment"
+real_aux_sc <- sc_rows[sc_rows$family == "Privileged Real RNA Aux (B1/B2)", ]
+sub_c <- sprintf(
+  "Real RNA heads learn visual correlates (rho %.2f to %.2f) yet stay near zero alongside shuffled controls",
+  min(real_aux_sc$rho), max(real_aux_sc$rho)
 )
 
-# Panel E (Bottom-Right 1.0): CPTAC-GC Bulk Total-Proteome Patient Distribution (N = 65: 11 pN0 vs 54 pN+)
-cp_cc <- cptac_pt[tolower(as.character(cptac_pt$primary_model_complete_case)) == "true", , drop = FALSE]
-cp_cc$pN_num <- as.numeric(cp_cc$pN_plus)
-cp_cc$protein_Z <- as.numeric(cp_cc$protein_signed_weighted_Z)
-n_pn0 <- sum(cp_cc$pN_num == 0, na.rm = TRUE)
-n_pn1 <- sum(cp_cc$pN_num == 1, na.rm = TRUE)
-cp_cc$Nodal_Group <- factor(
-  ifelse(cp_cc$pN_num == 1, sprintf("pN+ (n = %d)", n_pn1), sprintf("pN0 (n = %d)", n_pn0)),
-  levels = c(sprintf("pN0 (n = %d)", n_pn0), sprintf("pN+ (n = %d)", n_pn1))
-)
-
-cp_pt_row <- cptac_df[cptac_df$stratum == "all_definite_pT" & cptac_df$model == "pT" & cptac_df$exposure == "protein_signed_weighted_Z", , drop = FALSE]
-cp_sm_row <- cptac_df[cptac_df$stratum == "all_definite_pT" & cptac_df$model == "pT_plus_SMC" & cptac_df$exposure == "protein_signed_weighted_Z", , drop = FALSE]
-note_e <- sprintf(
-  "pT-adj OR = %.2f (95%% CI %.2f-%.2f, P = %s)\n+SMC OR = %.2f (P = %s)",
-  as.numeric(cp_pt_row$OR_per_protein_SD[1]),
-  as.numeric(cp_pt_row$ci_low[1]),
-  as.numeric(cp_pt_row$ci_high[1]),
-  fmt_p(cp_pt_row$p_value[1]),
-  as.numeric(cp_sm_row$OR_per_protein_SD[1]),
-  fmt_p(cp_sm_row$p_value[1])
-)
-
-pE_raw <- ggplot(cp_cc, aes(x = Nodal_Group, y = protein_Z, colour = Nodal_Group, fill = Nodal_Group)) +
-  geom_hline(yintercept = 0, linetype = "dotted", colour = "#64748B", linewidth = 0.45) +
-  geom_boxplot(width = 0.38, outlier.shape = NA, alpha = 0.22, colour = "#0F172A", linewidth = 0.52) +
-  geom_jitter(width = 0.11, height = 0, size = 2.25, alpha = 0.88) +
-  scale_colour_manual(values = get_sci_palette("teal_coral", 2), guide = "none") +
-  scale_fill_manual(values = get_sci_palette("teal_coral", 2), guide = "none") +
-  annotate(
-    "text", x = 1.5, y = max(cp_cc$protein_Z, na.rm = TRUE) + 0.22,
-    hjust = 0.5, vjust = 1, label = note_e, size = 2.65, fontface = "italic", colour = "#1E293B"
+pC_base <- ggplot(sc_rows, aes(x = rho, y = delta_vs_a, fill = family, shape = grouping)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -0.025, ymax = 0.025, fill = "#F1F5F9", alpha = 0.85) +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "#475569", linewidth = 0.45) +
+  geom_vline(xintercept = 0, linetype = "dotted", colour = "#64748B", linewidth = 0.45) +
+  geom_point(size = 3.0, colour = "#0F172A", stroke = 0.55, alpha = 0.92) +
+  ggrepel::geom_text_repel(
+    aes(label = paste0(short_lbl, ifelse(grouping == "22-Site TSS", "", " (P)"))),
+    size = 2.15, fontface = "bold", colour = "#1E293B",
+    box.padding = 0.36, point.padding = 0.24, force = 3.8, force_pull = 0.4,
+    min.segment.length = 0.12, segment.size = 0.28, segment.colour = "#64748B",
+    max.overlaps = 40, seed = 202612
   ) +
-  coord_cartesian(ylim = c(min(cp_cc$protein_Z, na.rm = TRUE) - 0.08, max(cp_cc$protein_Z, na.rm = TRUE) + 0.30)) +
+  scale_fill_manual(
+    values = c(
+      "Pure RNA Distillation (D1/D2)"     = "#64748B",
+      "Privileged Real RNA Aux (B1/B2)"   = "#0F766E",
+      "Shuffled Negative Control (C1/C2)" = "#CBD5E1"
+    ),
+    name = NULL
+  ) +
+  scale_shape_manual(values = c("22-Site TSS" = 21, "Patient CV" = 24), name = NULL) +
+  guides(
+    fill = guide_legend(override.aes = list(shape = 21, size = 2.8), nrow = 1),
+    shape = guide_legend(override.aes = list(fill = "#475569", size = 2.8), nrow = 1)
+  ) +
+  coord_cartesian(xlim = c(-0.10, 0.52), ylim = c(-0.14, 0.048)) +
   labs(
-    x = sprintf("Pathologic Nodal Status (CPTAC-GC, N = %d)", nrow(cp_cc)),
-    y = "Signed Weighted 4-Protein Z-Sum"
+    x = "Held-Out Visual RNA Fidelity (Spearman rho: Aux/Distill vs True RNA)",
+    y = "Standalone H&E Delta AUC vs Direct Arm A"
   ) +
-  theme_sci_pub(base_size = 9.0, legend_pos = "none")
+  theme_sci_pub(base_size = 8.4) +
+  theme(
+    legend.position = "bottom",
+    legend.box = "vertical",
+    legend.spacing.y = unit(1.0, "mm"),
+    legend.text = element_text(size = 7.0, face = "bold"),
+    legend.margin = margin(0, 0, 0, 0)
+  )
 
-pE <- style_sci_panel(pE_raw, "E", "Bulk Total-Proteome Boundary", subtitle_text = "PDC000614 Homogenate TMT Proteome")
+pC <- style_sci_panel(
+  pC_base, "C", "Visual RNA Learning Does Not Yield Biological Gain",
+  subtitle_text = sub_c
+)
 
-# Official v3.3 2D Cross-Row Spanning Bento: Hero A spanning 2 sub-rows | (B / C) over (Wide D | E)
-top_bento3 <- (pA | (pB / pC)) + plot_layout(widths = c(0.84, 1.34))
-bot_bento3 <- assemble_sci_bento(list(pD, pE), preset = "pair_asymmetric", figure_margin = margin(0, 0, 0, 0))
-fig3 <- (top_bento3 / bot_bento3) +
-  plot_layout(heights = c(1.80, 1.04)) +
-  plot_annotation(theme = theme(plot.margin = margin(10, 12, 10, 12)))
+# ==============================================================================
+# Panel D: pT-Stratified & Within-pT Concordance Depth-Confounding Audit (22-Site TSS)
+# ==============================================================================
+pt_keep <- c(
+  "archived_FRMIL_standalone",
+  "B2_aux_txwide_L025_3ens",
+  "A_HE_only_3ens",
+  "RNA_4gene_standalone",
+  "RNA_txwide_standalone",
+  "D1_distill_4gene_3ens",
+  "clinical_biopsy_proxy",
+  "clinical_specimen_ajcc8"
+)
+pt_short <- c(
+  "archived_FRMIL_standalone" = "FR-MIL H&E",
+  "B2_aux_txwide_L025_3ens"   = "ABMIL B2 (3-ens)",
+  "A_HE_only_3ens"            = "ABMIL A (3-ens)",
+  "RNA_4gene_standalone"      = "4-Gene RNA",
+  "RNA_txwide_standalone"     = "Tx-Wide RNA",
+  "D1_distill_4gene_3ens"     = "Distill D1 (3-ens)",
+  "clinical_biopsy_proxy"     = "Clin. Grade",
+  "clinical_specimen_ajcc8"   = "Clin. AJCC8 (+pT)"
+)
 
-save_pub_figure(fig3, "Figure/Figure_3", width_in = 17.2, height_in = 13.8)
-message("Rendered Figure/Figure_3.png and Figure/Figure_3.pdf (v3.3 bento_5_hero_tl) successfully.")
+pt_tss <- pt_df[pt_df$grouping == "TSS" & pt_df$model %in% pt_keep, , drop = FALSE]
+pt_tss <- pt_tss[match(pt_keep, pt_tss$model), , drop = FALSE]
+
+row_lbl_d <- sprintf("%s\n(rho pT = %+.3f)", unname(pt_short[pt_tss$model]), pt_tss$spearman_rho_with_pT)
+col_specs_d <- list(
+  c("AUC_all_322",         "All pT1-T4\n(N=322)"),
+  c("AUC_within_pT",       "Within-pT\n(7,431 pairs)"),
+  c("AUC_pT1_n13_4pos",    "pT1\n(9/4)"),
+  c("AUC_pT2_n52_27pos",   "pT2\n(25/27)"),
+  c("AUC_pT3_n164_118pos", "pT3\n(46/118)"),
+  c("AUC_pT4_n93_76pos",   "pT4\n(17/76)")
+)
+
+mat_d <- do.call(rbind, lapply(seq_len(nrow(pt_tss)), function(i) {
+  r <- pt_tss[i, ]
+  do.call(rbind, lapply(col_specs_d, function(cs) {
+    v <- as.numeric(r[[cs[1]]])
+    is_wp <- (cs[1] == "AUC_within_pT")
+    wp_p <- as.numeric(r$within_pT_p_vs_05)
+    lbl <- if (is_wp && !is.na(wp_p) && wp_p < 0.05) sprintf("%.3f*", v) else sprintf("%.3f", v)
+    data.frame(
+      row_lbl = row_lbl_d[i],
+      col_lbl = cs[2],
+      val = v,
+      txt = lbl,
+      is_wp = is_wp,
+      stringsAsFactors = FALSE
+    )
+  }))
+}))
+mat_d$row_lbl <- factor(mat_d$row_lbl, levels = rev(row_lbl_d))
+mat_d$col_lbl <- factor(mat_d$col_lbl, levels = sapply(col_specs_d, `[`, 2))
+mat_d$val_cap <- pmax(pmin(mat_d$val, 0.80), 0.35)
+mat_d$txt_col <- ifelse(mat_d$val_cap >= 0.70 | mat_d$val_cap <= 0.40, "#FFFFFF", "#0F172A")
+
+r_aj <- pt_tss[pt_tss$model == "clinical_specimen_ajcc8", ][1, ]
+r_fr <- pt_tss[pt_tss$model == "archived_FRMIL_standalone", ][1, ]
+r_ab <- pt_tss[pt_tss$model == "A_HE_only_3ens", ][1, ]
+sub_d <- sprintf(
+  "AJCC8 drops within pT (%.3f, rho=%+.3f); H&E retains within-pT AUC (FR-MIL %.3f*, ABMIL %.3f*)",
+  r_aj$AUC_within_pT, r_aj$spearman_rho_with_pT, r_fr$AUC_within_pT, r_ab$AUC_within_pT
+)
+
+pD_base <- ggplot(mat_d, aes(x = col_lbl, y = row_lbl, fill = val_cap)) +
+  geom_tile(colour = "#FFFFFF", linewidth = 0.85) +
+  geom_tile(data = mat_d[mat_d$is_wp, ], colour = "#0F172A", linewidth = 0.80, fill = NA) +
+  geom_text(aes(label = txt, colour = txt_col, fontface = ifelse(is_wp, "bold", "plain")), size = 2.45) +
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "#F8FAFC", high = "#B2182B",
+    midpoint = 0.50, limits = c(0.35, 0.80),
+    name = "ROC AUC / Within-pT Concordance"
+  ) +
+  scale_colour_identity() +
+  scale_x_discrete(expand = c(0, 0)) +
+  scale_y_discrete(expand = c(0, 0)) +
+  labs(x = NULL, y = NULL) +
+  theme_sci_pub(base_size = 8.4) +
+  theme(
+    legend.position = "bottom",
+    legend.key.width = unit(24, "mm"),
+    legend.key.height = unit(2.8, "mm"),
+    legend.title = element_text(size = 7.4, face = "bold"),
+    legend.text = element_text(size = 6.9),
+    axis.text.x = element_text(size = 7.2, face = "bold", lineheight = 0.92),
+    axis.text.y = element_text(size = 7.1, face = "bold", lineheight = 0.90),
+    panel.grid = element_blank(),
+    axis.line = element_blank(),
+    axis.ticks = element_blank()
+  )
+
+pD <- style_sci_panel(
+  pD_base, "D", "pT-Stratified & Within-pT Depth Audit (22-Site TSS)",
+  subtitle_text = sub_d
+)
+
+top_row <- (patchwork::wrap_elements(full = .sci_sanitize_plot_for_winansi(pA)) |
+            patchwork::wrap_elements(full = .sci_sanitize_plot_for_winansi(pC))) +
+  plot_layout(widths = c(0.60, 0.40))
+
+bot_row <- (patchwork::wrap_elements(full = .sci_sanitize_plot_for_winansi(pB)) |
+            patchwork::wrap_elements(full = .sci_sanitize_plot_for_winansi(pD))) +
+  plot_layout(widths = c(0.50, 0.50))
+
+fig3 <- (top_row / bot_row) +
+  plot_layout(heights = c(1.10, 0.90)) +
+  plot_annotation(theme = theme(plot.margin = margin(8, 10, 8, 10)))
+
+save_sci_figure(
+  plot_obj = fig3,
+  tiff_path = file.path(proj_dir, "Figure", "All_Figures_TIFF", "Figure 3_raw600.tiff"),
+  width_in = 16.4,
+  height_in = 13.2,
+  png_path = file.path(proj_dir, "Figure", "PNG_Previews", "Figure 3.png"),
+  pdf_path = file.path(proj_dir, "Figure", "PDF_Vector", "Figure 3.pdf"),
+  tiff_dpi = 600,
+  png_dpi = 300,
+  pdf_backend = "native_helvetica"
+)
+message("Rendered polished CSBJ Figure 3 successfully.")
